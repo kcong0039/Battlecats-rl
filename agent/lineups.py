@@ -86,6 +86,14 @@ class Catalog:
                 * cd_factor(c[5]) * rarity(c), c) for c in self.cats if self.f(c, "range") >= 450]
         return sorted(out, key=lambda x: -x[0])
 
+    def trait_match(self, c, stage_traits):
+        """1.3x for a cat whose trait abilities (strong / massive / resist / procs) hit this stage's enemies,
+        0.9x for one whose trait abilities only hit enemies that aren't here (paid for a bonus it won't use)."""
+        targets = [i for i, n in enumerate(TRAITS) if self.f(c, "trait_" + n) >= 1 and n != "traitless"]
+        if not targets:
+            return 1.0
+        return 1.3 if any(stage_traits[i] > 0 for i in targets) else 0.9
+
     def heavy_hitters(self):
         """Late-game damage: raw power matters more than price, but cooldown and rarity still count."""
         out = [(self.f(c, "dps") ** 0.5 * math.log1p(self.f(c, "hp")) * (1.15 if self.f(c, "area") else 1)
@@ -194,8 +202,9 @@ def build_lineup(rng, catalog, stage_traits, level, owned=None):
     for i in ranked_traits[:3]:
         team += pick(rng, catalog.counters(TRAITS[i]), taken, 2 if i == ranked_traits[0] else 1)
     team += pick(rng, catalog.long_range(), taken, 1)
-    team += pick(rng, catalog.heavy_hitters(), taken, 2, top=10)
-    team += pick(rng, catalog.generalists(), taken, 10 - len(team), top=25)
+    rerank = lambda ranked: sorted(((sc * catalog.trait_match(c, stage_traits), c) for sc, c in ranked), key=lambda x: -x[0])
+    team += pick(rng, rerank(catalog.heavy_hitters()), taken, 2, top=10)
+    team += pick(rng, rerank(catalog.generalists()), taken, 10 - len(team), top=25)
     team = team[:10]
     team.sort(key=lambda c: c[4])          # cheapest first, like most players arrange
     return [f"{c[0]}:{c[1]}:{level}" for c in team]
