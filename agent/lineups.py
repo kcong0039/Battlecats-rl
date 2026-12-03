@@ -6,7 +6,12 @@ and the stage's enemy traits (`stageinfo`). The recipe, like a player would:
   - counters for the stage's main enemy traits: cats that target that trait with
     strong / resist / massive / insane damage, or freeze / slow / weaken / knockback
   - 1 long-range cat
+  - 2 heavy hitters (raw damage and HP, price matters less)
   - fill the rest with the strongest general attackers
+Every score weighs what a player weighs: stats, price, cooldown, and rarity. Lower rarity is preferred
+(k4f's rule): Normal/Special/Rare get a bonus, Uber and Legend Rare a penalty, so an Uber only makes the
+team when it is clearly better for the job. Cooldown matters through "deploys per minute": a cat you can
+only place every 2 minutes is worth less than its stats say.
 Picks are sampled from the top few candidates so it trains with many different lineups.
 """
 import json
@@ -17,6 +22,19 @@ import numpy as np
 
 TRAITS = ["red", "floating", "black", "metal", "angel", "alien", "zombie", "aku", "relic",
           "traitless", "eva", "witch", "baron", "beast", "sage", "villain", "infh"]
+
+
+# rarity ids: 0 normal, 1 special, 2 rare, 3 super rare, 4 uber rare, 5 legend rare
+RARITY_PREF = [1.3, 1.25, 1.15, 1.0, 0.8, 0.7]
+
+
+def cd_factor(respawn_frames):
+    """1.0 for a cat you can redeploy every ~2s; drops for long cooldowns (e.g. ~0.55 at 60s, ~0.45 at 2 min)."""
+    return 1.0 / (1.0 + (respawn_frames / 1800.0) ** 0.5 * 0.6)
+
+
+def rarity(cat):
+    return RARITY_PREF[min(max(int(cat[2]), 0), 5)]
 
 
 class Catalog:
@@ -46,23 +64,31 @@ class Catalog:
             bonus += sum(self.f(c, k) for k in ("proc_stop", "proc_slow", "proc_weak", "proc_kb", "proc_curse")) * 0.7
             if bonus == 0:
                 continue
-            score = (1 + bonus) * math.log1p(self.f(c, "dps")) * math.log1p(self.f(c, "hp")) / math.sqrt(c[4] + 50)
+            score = ((1 + bonus) * math.log1p(self.f(c, "dps")) * math.log1p(self.f(c, "hp")) / math.sqrt(c[4] + 50)
+                     * cd_factor(c[5]) * rarity(c))
             out.append((score, c))
         return sorted(out, key=lambda x: -x[0])
 
     def meat_shields(self):
-        out = [(self.f(c, "hp") / (c[4] + 10) * (1 + 0.3 * self.f(c, "knockbacks") ** 0), c)
+        # HP bought per money, redeployable fast; knockbacks make a shield survive longer
+        out = [(self.f(c, "hp") / (c[4] + 10) * (1 + 0.1 * min(self.f(c, "knockbacks"), 5)) * cd_factor(c[5]) * rarity(c), c)
                for c in self.cats if c[4] <= 450 and c[5] <= 330]
         return sorted(out, key=lambda x: -x[0])
 
     def long_range(self):
-        out = [(math.log1p(self.f(c, "dps")) * self.f(c, "range") / math.sqrt(c[4] + 50), c)
-               for c in self.cats if self.f(c, "range") >= 450]
+        out = [(math.log1p(self.f(c, "dps")) * math.log1p(self.f(c, "hp")) * self.f(c, "range") / math.sqrt(c[4] + 50)
+                * cd_factor(c[5]) * rarity(c), c) for c in self.cats if self.f(c, "range") >= 450]
+        return sorted(out, key=lambda x: -x[0])
+
+    def heavy_hitters(self):
+        """Late-game damage: raw power matters more than price, but cooldown and rarity still count."""
+        out = [(self.f(c, "dps") ** 0.5 * math.log1p(self.f(c, "hp")) * (1.15 if self.f(c, "area") else 1)
+                / (c[4] + 500) ** 0.25 * cd_factor(c[5]) * rarity(c), c) for c in self.cats if c[4] <= 4500]
         return sorted(out, key=lambda x: -x[0])
 
     def generalists(self):
         out = [(math.log1p(self.f(c, "dps")) * math.log1p(self.f(c, "hp")) * (1.2 if self.f(c, "area") else 1)
-                / math.sqrt(c[4] + 50), c) for c in self.cats if c[4] <= 4500]
+                / math.sqrt(c[4] + 50) * cd_factor(c[5]) * rarity(c), c) for c in self.cats if c[4] <= 4500]
         return sorted(out, key=lambda x: -x[0])
 
 
@@ -86,6 +112,7 @@ def build_lineup(rng, catalog, stage_traits, level):
     for i in ranked_traits[:3]:
         team += pick(rng, catalog.counters(TRAITS[i]), taken, 2 if i == ranked_traits[0] else 1)
     team += pick(rng, catalog.long_range(), taken, 1)
+    team += pick(rng, catalog.heavy_hitters(), taken, 2, top=10)
     team += pick(rng, catalog.generalists(), taken, 10 - len(team), top=25)
     team = team[:10]
     team.sort(key=lambda c: c[4])          # cheapest first, like most players arrange
