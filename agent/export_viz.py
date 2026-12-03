@@ -72,7 +72,8 @@ slot_names = names + ["price", "log price", "cooldown left", "cooldown length", 
 # ---- record a battle ----
 mc, m, st, star = a.stage.split(",")
 lineup = [u + f":{a.level}" for u in USER_LINEUP]
-env = VecBattle(1, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=7, fixed=((mc, int(m), int(st), int(star)), lineup, a.treasures))
+env = VecBattle(1, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=7, fixed=((mc, int(m), int(st), int(star)), lineup, a.treasures),
+                cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
 ep = env.eps[0]
 moments, t, info = [], 0, None
 while True:

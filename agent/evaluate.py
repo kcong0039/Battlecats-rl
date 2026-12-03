@@ -22,7 +22,8 @@ a = ap.parse_args()
 
 mc, m, st, star = a.stage.split(",")
 fixed = ((mc, int(m), int(st), int(star)), [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
-env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed)
+env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed,
+                cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
 F = len(env.names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
 net.load_state_dict(torch.load(a.ckpt, weights_only=False)["net"]); net.eval()

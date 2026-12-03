@@ -278,7 +278,7 @@ Promise.all([fetch('model.json').then(r=>r.json()), fetch('battle.json').then(r=
   M = m; B = b; W = new Float32Array(w);
   const stage = {'000003,9,50,2':'EoC Moon Ch.3','000003,9,49,1':'EoC Moon Ch.2','000003,9,47,0':'EoC Moon Ch.1'}[B.stage] || B.stage;
   $('figs').innerHTML = [[M.n_params.toLocaleString(), 'weights and biases'], [(M.step/1e6).toFixed(2)+'M', 'training steps'],
-    [B.result>0?'Won':B.result<0?'Lost':'Timed out', `${stage}, lv${B.level}, ${B.treasures==='none'?'no treasures':'treasures'}`], [Math.round(B.seconds)+' s', 'battle length']]
+    [B.result>0?'Won':B.result<0?'Lost':'Timed out', `${stage}, lv${B.level}, ${B.treasures==='none'||B.treasures==='0'?'no treasures':B.treasures==='1'||B.treasures==='max'?'full treasures':'partial treasures'}`], [Math.round(B.seconds)+' s', 'battle length']]
     .map(([a,c]) => `<div><b>${esc(a)}</b><span>${esc(c)}</span></div>`).join('');
   $('moment').max = B.moments.length-1;
   drawArch(); drawHeat(); drawFilters(); drawHeads();
