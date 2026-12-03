@@ -16,7 +16,7 @@ import torch
 import torch.nn.functional as Fn
 
 from bcenv import BINS, N_STATS, SLOT_EXTRA, VecBattle
-from model import BattleNet
+from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--steps", type=int, default=0, help="0 = train forever")
@@ -25,6 +25,8 @@ ap.add_argument("--rollout", type=int, default=256, help="steps per env per upda
 ap.add_argument("--out", default="runs/main")
 ap.add_argument("--resume", default=None)
 ap.add_argument("--fixed", default=None, help='pin one scenario, e.g. "000003,9,50,2" (uses your lineup, lv20, no treasures)')
+ap.add_argument("--focus", default=None, help='spend most battles on a stage group, e.g. "itfmoons"')
+ap.add_argument("--focus-frac", type=float, default=0.6, help="share of battles on the focus group")
 args = ap.parse_args()
 torch.set_num_threads(max(1, (os.cpu_count() or 4) // 4))
 os.makedirs(args.out, exist_ok=True)
@@ -36,7 +38,7 @@ if args.fixed:
     fixed = ((mc, int(m), int(st), int(star)), [u + ":20" for u in USER_LINEUP], "none")
 
 env = VecBattle(args.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=int(time.time()), fixed=fixed,
-                cache_dir=os.path.join(args.out, "cache"))
+                cache_dir=os.path.join(args.out, "cache"), focus=args.focus, focus_frac=args.focus_frac)
 print(f"{len(env.cur.pool)} stages in the training pool, {len(env.catalogs[30].cats)} cats to build lineups from", flush=True)
 F = len(env.names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
@@ -46,9 +48,12 @@ resume = args.resume or (os.path.join(args.out, "latest.pt") if os.path.exists(o
 if resume:
     ck = torch.load(resume, weights_only=False)
     if ck.get("features") == env.names:
-        net.load_state_dict(ck["net"]); opt.load_state_dict(ck["opt"]); start_step = ck["step"]
+        grown = load_grown(net, ck["net"])
+        if not grown:
+            opt.load_state_dict(ck["opt"])
+        start_step = ck["step"]
         env.cur.load(ck.get("curriculum", {}))
-        print(f"resumed from {resume} at step {start_step}", flush=True)
+        print(f"resumed from {resume} at step {start_step}" + (f" (new inputs added to {grown})" if grown else ""), flush=True)
     else:
         print("checkpoint has different input features; starting fresh", flush=True)
 

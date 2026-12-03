@@ -47,3 +47,17 @@ class BattleNet(nn.Module):
         logits = torch.cat([o[:, :1], slot_logits, o[:, 1:]], 1)  # order: wait, slot0..9, wallet, cannon
         value = self.v2(Fn.relu(self.v1(g))).squeeze(1)
         return logits, value
+
+
+def load_grown(net, sd):
+    """Load a checkpoint into a net whose layers may have gained inputs since (e.g. new stats).
+    Old weights are kept; weights for the new inputs start at zero, so behaviour is unchanged at first.
+    Returns the names of the layers that grew."""
+    own, grown = net.state_dict(), []
+    sd = dict(sd)
+    for k, w in sd.items():
+        if k in own and own[k].shape != w.shape and w.dim() == 2 and own[k].shape[0] == w.shape[0] \
+                and own[k].shape[1] > w.shape[1]:
+            nw = torch.zeros_like(own[k]); nw[:, :w.shape[1]] = w; sd[k] = nw; grown.append(k)
+    net.load_state_dict(sd)
+    return grown

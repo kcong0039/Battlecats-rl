@@ -391,9 +391,43 @@ public class Bridge2 {
              .append(sb.elu.cool[i][j]).append(",").append(sb.elu.maxC[i][j]).append(",").append(slotType(i, j)).append("]");
         }
         s.append("],\"ents\":").append(ents);
+        s.append(",\"triggers\":").append(pendingTriggers());
         s.append(",\"types\":[").append(String.join(",", newTypes)).append("]");
         newTypes.clear();
         return s.append("}").toString();
+    }
+
+    /**
+     * Spawns that are waiting for the enemy base to drop below an HP threshold (e.g. the ItF Moon bosses).
+     * One entry per threshold: [threshold %, has boss (0/1), enemy count (0 = endless), total HP, total DPS].
+     */
+    static String pendingTriggers() {
+        StageBasis sb = ctrl.sb;
+        EStage est = sb.est;
+        if (est.s.trail) return "[]";
+        float hpPct = sb.getEBHP();
+        TreeMap<Integer, double[]> byT = new TreeMap<>(Collections.reverseOrder());
+        SCDef.Line[] lines = est.s.data.getSimple();
+        for (int i = 0; i < lines.length; i++) {
+            SCDef.Line l = lines[i];
+            int c0 = Math.min(l.castle_0, 100);
+            if (c0 >= 100 || c0 <= 0 || l.castle_1 > c0 || hpPct <= c0) continue;
+            Object ab = l.enemy == null ? null : l.enemy.get();
+            if (!(ab instanceof Enemy)) continue;
+            MaskEnemy de = ((Enemy) ab).de;
+            double mult = l.multiple * 0.01 * est.mul, multAtk = l.mult_atk * 0.01 * est.mul;
+            int n = Math.max(l.number, 0);
+            int cnt = n == 0 ? 5 : n;
+            double[] agg = byT.computeIfAbsent(c0, k -> new double[5]);
+            agg[0] = c0;
+            agg[1] = Math.max(agg[1], l.boss >= 1 ? 1 : 0);
+            agg[2] += n == 0 ? 0 : n;
+            agg[3] += de.getHp() * mult * cnt;
+            agg[4] += de.allAtk() * multAtk * 30.0 / Math.max(de.getItv(), 1) * cnt;
+        }
+        StringBuilder out = new StringBuilder("[");
+        for (double[] a : byT.values()) { if (out.length() > 1) out.append(","); out.append(json(a)); }
+        return out.append("]").toString();
     }
 
     /** Type key for a lineup slot, built from a temporary entity of that form (not added to battle). */

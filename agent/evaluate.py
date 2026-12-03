@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from bcenv import BINS, N_STATS, SLOT_EXTRA, USER_LINEUP, VecBattle
-from model import BattleNet
+from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
 ap.add_argument("ckpt")
@@ -18,15 +18,23 @@ ap.add_argument("--level", type=int, default=20)
 ap.add_argument("--treasures", default="none")
 ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--envs", type=int, default=4)
+ap.add_argument("--lineup", default="yours", help='"yours" (your EoC team) or "built" (auto-built for the stage)')
 a = ap.parse_args()
 
 mc, m, st, star = a.stage.split(",")
-fixed = ((mc, int(m), int(st), int(star)), [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
+stage = (mc, int(m), int(st), int(star))
+fixed = (stage, [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed,
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
+if a.lineup == "built":     # same lineup builder training uses, for this stage's enemy traits
+    built = env._build_lineup(np.random.default_rng(1), env.catalogs[a.level], env._stage_traits(env.bridges[0], stage), a.level)
+    print("lineup:", ",".join(built))
+    env.fixed = (stage, built, a.treasures)
+    for i in range(len(env.bridges)):
+        env._reset(i)
 F = len(env.names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
-net.load_state_dict(torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
+load_grown(net, torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
 done_eps = []
 obs, mask = env.observe()
 while len(done_eps) < a.n:

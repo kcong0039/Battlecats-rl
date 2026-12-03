@@ -33,7 +33,7 @@ def norm_type_features(raw, names):
     out[idx["value"]] = math.log1p(f[idx["value"]]) / 9
     return np.clip(out, 0, 3)
 
-N_STATS = 14
+N_STATS = 20   # 14 battle stats + 6 about upcoming base-HP triggers (bosses)
 SLOT_EXTRA = 7
 
 
@@ -65,10 +65,29 @@ class Bridge:
             self.p.kill()
 
 
+def readiness(s):
+    """How ready are we for a big wave? 0 = broke, 1 = full wallet, max worker level, cannon charged, all cats ready."""
+    usable = [(p, c) for p, c, _, _ in s["slots"] if p >= 0]
+    ready = sum(1 for p, c in usable if c == 0) / max(len(usable), 1)
+    return float(np.mean([s["money"] / max(s["maxMoney"], 1), s["workLv"] / 8,
+                          s["cannon"] / max(s["maxCannon"], 1), ready]))
+
+
+def trigger_stats(s):
+    """Upcoming enemy waves that spawn when the enemy base drops below a % of its HP (e.g. ItF Moon bosses).
+    Bridge sends [threshold %, is boss, count, total HP, total DPS] for each pending one, nearest first."""
+    trig = s.get("triggers", [])
+    if not trig:
+        return [1.0, 0.0, 0.0, 0.0, 0.0, readiness(s)]
+    thr, boss, _, hp, dps = trig[0]
+    ebf = s["ebase"][0] / max(s["ebase"][1], 1)
+    return [ebf - thr / 100, float(boss), math.log1p(hp) / 20, math.log1p(dps) / 14, len(trig) / 5, readiness(s)]
+
+
 class Episode:
     """State + reward bookkeeping for one battle."""
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "money_capped",
-                   "cannon_idle", "win", "loss"]
+                   "cannon_idle", "boss_prepared", "wallet_build", "win", "loss"]
 
     def __init__(self, scenario, feature_names):
         self.sc = scenario
@@ -106,6 +125,7 @@ class Episode:
             s["ebase"][0] / s["ebase"][1], s["ubase"][0] / s["ubase"][1],
             math.log1p(s["ebase"][1]) / 16, s["time"] / (MAX_SECONDS * 30),
             len([e for e in s["ents"] if e[0] == 1]) / 20, len([e for e in s["ents"] if e[0] == -1]) / 20,
+            *trigger_stats(s),
         ], np.float32)
         slots = np.zeros((10, F + SLOT_EXTRA), np.float32)
         for k, (price, cool, maxc, key) in enumerate(s["slots"]):
@@ -142,6 +162,16 @@ class Episode:
         r["money_capped"] = -(0.01 + 0.002 * ready) if capped else 0.0   # wasted income + idle cooldowns
         enemies = any(e[0] == 1 for e in s["ents"])
         r["cannon_idle"] = -0.005 if (s["cannon"] >= s["maxCannon"] and enemies) else 0.0
+        # Boss awareness: some stages hold back a boss / big army until the enemy base drops below X% HP.
+        # Crossing that line prepared (full wallet, maxed worker, cannon and cats ready) pays; crossing it broke costs.
+        before = {t[0]: t for t in prev.get("triggers", [])}
+        after = {t[0] for t in s.get("triggers", [])}
+        r["boss_prepared"] = 0.0
+        for thr, t in before.items():
+            if thr not in after and s["result"] == 0:
+                r["boss_prepared"] += (3.0 if t[1] else 1.0) * (readiness(prev) - 0.5)
+        # While a trigger is still pending, investing in the wallet (worker level) is a good use of time.
+        r["wallet_build"] = 0.05 * (s["workLv"] - prev["workLv"]) if before else 0.0
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
             r["win"] = 10.0 + 10.0 * (1 - s["time"] / (MAX_SECONDS * 30))  # faster wins pay more
@@ -159,6 +189,13 @@ USER_LINEUP = ["0:2", "1:2", "2:2", "3:2", "4:2", "5:2", "6:2", "7:2", "8:2", "2
 # Stories of Legend, Uncanny Legends, and event stages.
 COLLECTIONS = ["000003", "000000", "000013", "000001"]
 EOC_MAPS = {9, 0, 1, 2}     # Empire of Cats and its zombie outbreaks
+
+
+# Stage groups that training can focus on (--focus). ItF Moons: Into the Future ch.1-3 "Moon" stages, where
+# a boss (and on ch.2/3 a big army) is held back until the enemy base drops below 70-75%.
+FOCUS = {
+    "itfmoons": [("000003", 3, 47, 0), ("000003", 4, 47, 0), ("000003", 5, 47, 0)],
+}
 
 
 def level_for(stage):
@@ -190,7 +227,8 @@ def stage_pool(bridge):
                 else:
                     for star in range(max(1, nstars)):
                         pool.append((mc, m, st, star))
-    pool += [("000003", 9, 47, 0), ("000003", 9, 49, 1), ("000003", 9, 50, 2)]   # the Moons
+    pool += [("000003", 9, 47, 0), ("000003", 9, 49, 1), ("000003", 9, 50, 2)]   # the EoC Moons
+    pool += [f for f in FOCUS["itfmoons"] if f not in pool]
     return pool
 
 
@@ -223,7 +261,7 @@ class Curriculum:
 
 class VecBattle:
     """N parallel BCU battles; steps them all at once. Restarts any bridge that crashes."""
-    def __init__(self, n, cp, home, seed=0, fixed=None, cache_dir="runs/cache"):
+    def __init__(self, n, cp, home, seed=0, fixed=None, cache_dir="runs/cache", focus=None, focus_frac=0.6):
         from lineups import build_lineup, load_catalog
         self._build_lineup = build_lineup
         self.cp, self.home = cp, home
@@ -231,6 +269,7 @@ class VecBattle:
         self.bridges = [Bridge(cp, home) for _ in range(n)]
         self.names = self.bridges[0].feature_names
         self.fixed = fixed
+        self.focus, self.focus_frac = (FOCUS[focus] if focus else None), focus_frac
         # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
         b0 = Bridge(cp, home, heap="6g")
         b0.send(f"reset 1 000003 9 0 0 max {','.join(u + ':10' for u in USER_LINEUP)}"); b0.recv()
@@ -254,7 +293,12 @@ class VecBattle:
     def _scenario(self, b):
         if self.fixed:
             return self.fixed
-        stage = self.cur.sample()
+        if self.focus and self.rng.random() < self.focus_frac:
+            # harder focus stages come up more often (curriculum win rate p)
+            w = np.array([1.1 - self.cur.p[self.cur.index[f]] if f in self.cur.index else 0.6 for f in self.focus])
+            stage = self.focus[self.rng.choice(len(self.focus), p=w / w.sum())]
+        else:
+            stage = self.cur.sample()
         lv = level_for(stage)
         if lv < 30 and self.rng.random() < 0.4:
             lineup = [u + f":{lv}" for u in USER_LINEUP]          # your EoC team
