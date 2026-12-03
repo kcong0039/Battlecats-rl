@@ -58,7 +58,9 @@ for name, p in net.named_parameters():
     arr = p.detach().numpy().astype(np.float32)
     layers.append({"name": name, "shape": list(arr.shape), "offset": off})
     blobs.append(arr.ravel()); off += arr.size
-np.concatenate(blobs).tofile(os.path.join(a.out, "weights.bin"))
+import base64
+# float32, all layers back to back, base64 text (so static hosts serve it as .txt)
+open(os.path.join(a.out, "weights.txt"), "w").write(base64.b64encode(np.concatenate(blobs).astype("<f4").tobytes()).decode())
 lane_names = []
 for side in ("Enemy", "Cat"):
     lane_names += [f"{side}: count", f"{side}: health", f"{side}: total HP"] + [f"{side}: {n}" for n in names]

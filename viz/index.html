@@ -1,0 +1,288 @@
+<meta charset="utf-8">
+<title>Battle Cats Agent Network</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical figure for one curious builder
+   IDEA a scientific plate: the battlefield as the specimen, the network as its annotated nervous system
+   PICTURE the battlefield strip with the agent's attention painted over it, scrubbable through a real battle
+   COLOUR white ground, near-black ink, prussian blue = positive / pushes toward, carmine = negative / pushes against
+   TYPE Literata 600 display + Literata text
+   LAYOUT title + key figures, then the battlefield full width, decision panels beneath; then architecture, weights, filters, heads */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaee);--mute:light-dark(#5b6170,#9aa1ad);--rule:light-dark(#e2e4e8,#262b33);--pos:light-dark(#0b4f8a,#5fa8e8);--neg:light-dark(#c1121f,#ff6b6b);--panel:light-dark(#f5f6f8,#161a21);--field:light-dark(#eef1e6,#1b2117)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(18px,3vw,36px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1400px;margin:0 auto}
+h1{font-weight:600;font-size:clamp(30px,4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-weight:600;font-size:24px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
+p{margin:0 0 10px}
+.note{font-size:14px;color:var(--mute)}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:12px}
+.figs div{border-top:2px solid var(--ink);padding-top:6px}
+.figs b{display:block;font-size:24px;font-weight:600;line-height:1.15}
+.figs span{font-size:13px;color:var(--mute)}
+.fieldwrap{position:relative;height:300px;margin-top:18px}
+.fieldwrap svg{position:absolute;inset:0;width:100%;height:100%}
+.scrub{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:8px}
+.scrub button{font:inherit;font-size:14px;min-height:40px;padding:6px 14px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+input[type=range]{width:100%;accent-color:var(--pos);height:28px}
+.status{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;margin-top:4px}
+.status b{font-variant-numeric:tabular-nums}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}
+.rows{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 3.4em;gap:5px 10px;font-size:14px;align-items:center}
+.rows .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:9px;border-radius:2px}
+.chosen{font-weight:600}
+.arch{position:relative;height:250px}
+.arch svg{position:absolute;inset:0;width:100%;height:100%}
+.arch g.blk{cursor:pointer}
+.heatbox{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--bg)}
+#heat{display:block;image-rendering:pixelated;cursor:crosshair}
+#heatRead{min-height:1.6em}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.filters div{border-top:1px solid var(--rule);padding-top:6px;font-size:13px}
+.filters b{font-size:14px}
+.filters .p{color:var(--pos)}.filters .n{color:var(--neg)}
+.headwrap{position:relative;height:560px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+#heads{position:absolute;inset:0;width:100%;height:100%}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer;min-height:38px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(max-width:820px){.top,.cols{grid-template-columns:minmax(0,1fr)}.fieldwrap{height:260px}.rows{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 3em}}
+</style>
+
+<div class="band">
+  <div class="top">
+    <div>
+      <h1>Inside the Battle Cats agent</h1>
+      <p class="note" id="lede">A CNN reads the battlefield, a shared scorer rates each cat in the lineup, and PPO trains it across many stages. Scrub through a battle it played to see what it saw, what it chose, and which part of the field drove that choice. Then dig into every layer's weights below.</p>
+    </div>
+    <div class="figs" id="figs"><div><b>…</b><span>loading</span></div></div>
+  </div>
+
+  <div class="fieldwrap" id="fieldwrap"><svg id="field" role="img" aria-label="Battlefield with units and attention"></svg></div>
+  <div class="scrub">
+    <button id="play" aria-pressed="false">Play</button>
+    <input type="range" id="moment" min="0" max="0" value="0" aria-label="Battle moment">
+    <span class="note" id="tlabel">0 s</span>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<div class="band cols">
+  <div>
+    <h2>What it wants to do</h2>
+    <p class="note">Probability of each action at this moment. Greyed actions aren't possible right now.</p>
+    <div class="panel"><div class="rows" id="acts"></div></div>
+  </div>
+  <div>
+    <h2>What drove this choice</h2>
+    <p class="note">Inputs that pushed hardest toward (blue) or against (red) the chosen action: gradient × input on the lane map. The bars above the battlefield show the same thing per slice.</p>
+    <div class="panel"><div class="rows" id="why"></div></div>
+  </div>
+</div>
+
+<div class="band">
+  <h2>The architecture</h2>
+  <p class="note">Click a block to show every weight in it below.</p>
+  <div class="arch"><svg id="arch" role="img" aria-label="Network architecture"></svg></div>
+</div>
+
+<div class="band">
+  <h2 id="heatTitle">Weights</h2>
+  <p class="note" id="heatNote"></p>
+  <div class="heatbox"><canvas id="heat"></canvas></div>
+  <div class="note" id="heatRead">Hover a pixel for its weight.</div>
+</div>
+
+<div class="band">
+  <h2>What the first conv filters look for</h2>
+  <p class="note">Each of the 64 filters in conv1 slides along the battlefield. These are the input channels each one weighs most, summed over its 5-slice window: blue fires it, red suppresses it.</p>
+  <div class="filters" id="filters"></div>
+</div>
+
+<div class="band">
+  <h2>Every connection in the decision heads</h2>
+  <p class="note">The situation vector (256) and a cat's embedding (64) feed the slot scorer (128 → 1 score per cat). The same situation feeds the wait / wallet / cannon head and the value head. All lines drawn; blue positive, red negative, darker is stronger.</p>
+  <div class="seg" role="group" aria-label="Head"><button data-h="slot" aria-pressed="true">Slot scorer</button><button data-h="other" aria-pressed="false">Wait / wallet / cannon</button><button data-h="value" aria-pressed="false">Value</button></div>
+  <div class="headwrap"><canvas id="heads"></canvas></div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function css(v){ const d=document.createElement('i'); d.style.color=`var(${v})`; document.body.appendChild(d); const c=getComputedStyle(d).color; d.remove(); return c; }
+const rgbA = (rgb,a) => { const m = rgb.match(/[\d.]+/g); return `rgba(${m[0]},${m[1]},${m[2]},${a})`; };
+let M, B, W, mi = 0, timer = null, layerSel = 'conv1.weight', head = 'slot';
+
+function L(name){ const l = M.layers.find(x => x.name === name); const n = l.shape.reduce((a,b)=>a*b,1); return {shape:l.shape, data:W.subarray(l.offset, l.offset+n)}; }
+
+/* ---------- battlefield ---------- */
+function drawField(){
+  const svg = $('field'), w = svg.clientWidth, h = svg.clientHeight, m = B.moments[mi];
+  const pad = 46, x0 = pad, x1 = w - pad, laneY = h*0.62, salTop = 22, salH = h*0.28;
+  const X = f => x0 + f*(x1-x0);
+  const bins = m.saliency_bins, mx = Math.max(1e-6, ...bins.map(Math.abs)), bw = (x1-x0)/bins.length;
+  let s = `<rect x="0" y="${laneY-6}" width="${w}" height="${h-laneY+6}" fill="var(--field)"/>`;
+  s += `<text x="${x0}" y="14" font-size="13" fill="var(--mute)">Attention per slice (what pushed the choice)</text>`;
+  const mid = salTop + salH/2;
+  s += `<line x1="${x0}" x2="${x1}" y1="${mid}" y2="${mid}" stroke="var(--rule)"/>`;
+  bins.forEach((v,i) => { const hh = Math.abs(v)/mx*salH/2; s += `<rect x="${X(i/bins.length)+1}" y="${v>0?mid-hh:mid}" width="${Math.max(1,bw-2)}" height="${hh}" fill="var(${v>0?'--pos':'--neg'})"/>`; });
+  // bases
+  const base = (x, label, hp, flip) => `<g><rect x="${x-16}" y="${laneY-62}" width="32" height="62" rx="3" fill="var(--panel)" stroke="var(--ink)"/><rect x="${x-16}" y="${laneY-70}" width="32" height="5" fill="var(--rule)"/><rect x="${x-16}" y="${laneY-70}" width="${32*hp}" height="5" fill="var(--ink)"/><text x="${x}" y="${laneY+18}" text-anchor="middle" font-size="12" fill="var(--mute)">${label}</text></g>`;
+  s += base(x0-14, 'Enemy base', m.ebase) + base(x1+14, 'Your base', m.ubase);
+  // units: stack by position
+  const sorted = m.ents.slice().sort((a,b)=>a[2]-b[2]); const used = {};
+  const labels = [];
+  sorted.forEach(([d,name,p,hp]) => {
+    const bx = Math.round(p*60); used[bx] = (used[bx]||0)+1; const k = used[bx]-1;
+    const x = X(Math.min(1,Math.max(0,p))), y = laneY - 10 - k*9;
+    if (d === 1) s += `<path d="M${x-6},${y+5} L${x},${y-6} L${x+6},${y+5}Z" fill="var(--neg)" opacity="${0.35+0.65*hp}"><title>${esc(name)} · ${Math.round(hp*100)}% HP</title></path>`;
+    else s += `<circle cx="${x}" cy="${y}" r="5" fill="var(--pos)" opacity="${0.35+0.65*hp}"><title>${esc(name)} · ${Math.round(hp*100)}% HP</title></circle>`;
+    if (k === 0) labels.push([x, d, name]);
+  });
+  // a few labels, spaced
+  let lastX = -1e9; const minGap = w < 520 ? 70 : 96;
+  labels.forEach(([x,d,name]) => { if (x - lastX < minGap) return; lastX = x; s += `<text x="${x}" y="${laneY+ (d===1?36:52)}" text-anchor="middle" font-size="12" fill="var(${d===1?'--neg':'--pos'})" style="paint-order:stroke;stroke:var(--field);stroke-width:4px">${esc(name.length>16?name.slice(0,15)+'…':name)}</text>`; });
+  s += `<text x="${x0}" y="${h-6}" font-size="12" fill="var(--mute)">▲ enemies</text><text x="${x0+80}" y="${h-6}" font-size="12" fill="var(--mute)">● your cats</text>`;
+  svg.innerHTML = s;
+}
+
+function setMoment(k){
+  mi = k; const m = B.moments[k];
+  $('moment').value = k; $('tlabel').textContent = `${Math.round(m.t)} s`;
+  $('status').innerHTML = [['Money', `${m.money} / ${m.maxMoney}`], ['Wallet', `level ${m.workLv}`], ['Cannon', `${Math.round(m.cannon*100)}%`], ['Enemy base', `${Math.round(m.ebase*100)}%`], ['Your base', `${Math.round(m.ubase*100)}%`], ['Value estimate', m.value.toFixed(2)]].map(([a,b]) => `<span>${a} <b>${esc(b)}</b></span>`).join('');
+  const P = m.probs, mxp = Math.max(...P);
+  $('acts').innerHTML = M.actions.map((a,i) => `<span class="${i===m.action?'chosen':''}" style="${P[i]<1e-6?'color:var(--mute)':''}">${esc(a)}</span><span class="bar" style="width:${P[i]/mxp*100}%;background:var(${i===m.action?'--pos':'--mute'})"></span><span class="v">${(P[i]*100).toFixed(0)}%</span>`).join('');
+  const top = m.saliency_top, mt = Math.max(1e-6, ...top.map(t=>Math.abs(t[1])));
+  $('why').innerHTML = top.map(([n,v]) => `<span>${esc(n.replace('_',' '))}</span><span class="bar" style="width:${Math.abs(v)/mt*100}%;background:var(${v>0?'--pos':'--neg'})"></span><span class="v">${v>0?'+':''}${v.toFixed(2)}</span>`).join('');
+  drawField();
+}
+
+/* ---------- architecture ---------- */
+const BLOCKS = [
+  ['lane','Lane map','160 × 48',null,0,0], ['conv1','Conv 1','64 filters, width 5','conv1.weight',1,0], ['conv2','Conv 2','64 filters, width 5','conv2.weight',2,0], ['conv3','Conv 3','32 filters, width 3','conv3.weight',3,0], ['lfc','Lane dense','1536 → 192','lane_fc.weight',4,0],
+  ['stats','Stats','14 numbers',null,3,1], ['sfc','Stats dense','14 → 64','stats_fc.weight',4,1],
+  ['mix','Situation','256 → 256','mix.weight',5,0.5],
+  ['slots','Lineup slots','10 × 84',null,3,2], ['se1','Cat encoder 1','84 → 64','slot_enc1.weight',4,2], ['se2','Cat encoder 2','64 → 64','slot_enc2.weight',5,2],
+  ['ss1','Slot scorer','320 → 128','slot_score1.weight',6,1.3], ['ss2','Score','128 → 1 per cat','slot_score2.weight',7,1.3],
+  ['oth','Wait / wallet / cannon','256 → 3','other.weight',6,0.35], ['v1','Value','256 → 128 → 1','v1.weight',7,0.35]];
+const EDGES = [['lane','conv1'],['conv1','conv2'],['conv2','conv3'],['conv3','lfc'],['lfc','mix'],['stats','sfc'],['sfc','mix'],['slots','se1'],['se1','se2'],['se2','ss1'],['mix','ss1'],['ss1','ss2'],['mix','oth'],['mix','v1']];
+function drawArch(){
+  const svg = $('arch'), w = svg.clientWidth, h = svg.clientHeight;
+  const cols = 8, bw = Math.min(150, (w-10)/cols - 10), bh = 50, gx = (w - bw)/(cols-1);
+  const pos = {}; BLOCKS.forEach(([id,,, ,c,r]) => pos[id] = [c*gx, 10 + r*((h-bh-20)/2)]);
+  let s = '';
+  EDGES.forEach(([a,b]) => { const [ax,ay] = pos[a], [bx,by] = pos[b]; s += `<path d="M${ax+bw},${ay+bh/2} C${ax+bw+gx*0.3},${ay+bh/2} ${bx-gx*0.3},${by+bh/2} ${bx},${by+bh/2}" fill="none" stroke="var(--mute)" stroke-width="1.2"/>`; });
+  const small = w < 760;
+  BLOCKS.forEach(([id,name,sub,layer]) => { const [x,y] = pos[id]; const on = layer === layerSel;
+    s += `<g class="blk" data-l="${layer||''}"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6" fill="${on?'var(--ink)':layer?'var(--panel)':'var(--bg)'}" stroke="${layer?'var(--ink)':'var(--mute)'}" ${layer?'':'stroke-dasharray="3 3"'}/>
+    <text x="${x+8}" y="${y+20}" font-size="${small?10:13}" font-weight="600" fill="${on?'var(--bg)':'var(--ink)'}">${esc(small?name.split(' ')[0]:name)}</text>
+    ${small?'':`<text x="${x+8}" y="${y+38}" font-size="12" fill="${on?'var(--bg)':'var(--mute)'}">${esc(sub)}</text>`}</g>`; });
+  svg.innerHTML = s;
+  svg.querySelectorAll('g.blk').forEach(g => g.addEventListener('click', () => { if (g.dataset.l) { layerSel = g.dataset.l; drawArch(); drawHeat(); } }));
+}
+
+/* ---------- weight heatmap ---------- */
+function colLabel(name, i){
+  const l = L(name), sh = l.shape;
+  if (name.startsWith('conv')) { const k = sh[2], c = Math.floor(i/k), t = i%k; const ch = name==='conv1.weight' ? M.lane_names[c] : `${name==='conv2.weight'?'conv1':'conv2'} filter ${c+1}`; return `${ch}, offset ${t - (k>>1)}`; }
+  if (name==='stats_fc.weight') return M.stat_names[i];
+  if (name==='slot_enc1.weight') return M.slot_feature_names[i];
+  if (name==='slot_score1.weight') return i < 256 ? `situation ${i+1}` : `cat embedding ${i-255}`;
+  if (name==='lane_fc.weight') return `conv3 filter ${Math.floor(i/M.bins)+1}, slice ${i%M.bins+1}`;
+  return `input ${i+1}`;
+}
+function drawHeat(){
+  const l = L(layerSel), sh = l.shape, rows = sh[0], cols = sh.slice(1).reduce((a,b)=>a*b,1);
+  const cv = $('heat'), g = cv.getContext('2d');
+  cv.width = cols; cv.height = rows;
+  const box = cv.parentElement.clientWidth, scale = Math.max(1, Math.min(8, Math.floor(box/cols) || 1));
+  const dispW = cols*scale >= box ? cols*scale : box; cv.style.width = Math.max(box, cols*scale) + 'px';
+  cv.style.height = Math.min(520, Math.max(rows*scale, rows*4)) + 'px';
+  const img = g.createImageData(cols, rows); let mx = 0; for (const v of l.data) mx = Math.max(mx, Math.abs(v));
+  const pc = css('--pos').match(/\d+/g).map(Number), nc = css('--neg').match(/\d+/g).map(Number);
+  for (let i=0;i<l.data.length;i++){ const v=l.data[i], c=v>0?pc:nc, o=i*4; img.data[o]=c[0]; img.data[o+1]=c[1]; img.data[o+2]=c[2]; img.data[o+3]=Math.round(255*Math.sqrt(Math.abs(v)/mx)); }
+  g.putImageData(img,0,0);
+  const B_ = BLOCKS.find(b => b[3]===layerSel);
+  $('heatTitle').textContent = `Weights: ${B_[1]}`;
+  $('heatNote').textContent = `${rows} rows (neurons or filters) × ${cols} columns (${layerSel.startsWith('conv') ? 'input channel × window offset' : 'inputs'}) = ${(rows*cols).toLocaleString()} weights. Strongest |w| = ${mx.toFixed(3)}.${cols*scale>box?' Scroll sideways to see it all.':''}`;
+}
+$('heat').addEventListener('mousemove', e => {
+  const cv = e.target, r = cv.getBoundingClientRect(), l = L(layerSel), rows = l.shape[0], cols = l.data.length/rows;
+  const i = Math.floor((e.clientX-r.left)/r.width*cols), j = Math.floor((e.clientY-r.top)/r.height*rows);
+  if (i<0||j<0||i>=cols||j>=rows) return;
+  $('heatRead').textContent = `Neuron/filter ${j+1} ← ${colLabel(layerSel,i)}: ${l.data[j*cols+i].toFixed(4)}`;
+});
+
+/* ---------- conv1 filter summaries ---------- */
+function drawFilters(){
+  const l = L('conv1.weight'), [o, c, k] = l.shape;
+  const cards = [];
+  for (let f=0; f<o; f++){
+    const sums = []; for (let ch=0; ch<c; ch++){ let s=0; for (let t=0;t<k;t++) s += l.data[(f*c+ch)*k+t]; sums.push([M.lane_names[ch], s]); }
+    sums.sort((a,b)=>b[1]-a[1]);
+    const pos = sums.slice(0,3), neg = sums.slice(-2).reverse();
+    cards.push(`<div><b>Filter ${f+1}</b><br>${pos.map(([n,v])=>`<span class="p">+${v.toFixed(2)}</span> ${esc(n.replace('_',' '))}`).join('<br>')}<br>${neg.map(([n,v])=>`<span class="n">${v.toFixed(2)}</span> ${esc(n.replace('_',' '))}`).join('<br>')}</div>`);
+  }
+  $('filters').innerHTML = cards.join('');
+}
+
+/* ---------- decision heads, all connections ---------- */
+function drawHeads(){
+  const cv = $('heads'), w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio||1;
+  cv.width = w*dpr; cv.height = h*dpr; const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const P = css('--pos'), N = css('--neg'), ink = css('--ink'), mute = css('--mute');
+  let layers, labels;
+  if (head === 'slot') { layers = [L('slot_score1.weight'), L('slot_score2.weight')]; labels = [['Situation 256 + cat 64'], ['Hidden 128'], ['Score']]; }
+  else if (head === 'other') { layers = [L('other.weight')]; labels = [['Situation 256'], ['Wait', 'Upgrade wallet', 'Fire cannon']]; }
+  else { layers = [L('v1.weight'), L('v2.weight')]; labels = [['Situation 256'], ['Hidden 128'], ['Value']]; }
+  const sizes = [layers[0].shape[1], ...layers.map(l => l.shape[0])];
+  const padL = 30, padR = head==='other' ? 140 : 70, top = 24, bot = 16;
+  const xs = sizes.map((_,i) => padL + (w-padL-padR)*i/(sizes.length-1));
+  const ys = sizes.map(n => Array.from({length:n}, (_,i) => n===1 ? h/2 : top + (h-top-bot)*(i+.5)/n));
+  g.lineWidth = 1;
+  layers.forEach((l, li) => {
+    let mx = 0; for (const v of l.data) mx = Math.max(mx, Math.abs(v));
+    const [o, inn] = l.shape; const cut = o*inn > 5000 ? 0.3 : 0.05;
+    for (let j=0;j<o;j++) for (let i=0;i<inn;i++){ const v = l.data[j*inn+i], a = Math.abs(v)/mx; if (a < cut) continue;
+      g.strokeStyle = rgbA(v>0?P:N, 0.03 + 0.5*a*a); g.beginPath(); g.moveTo(xs[li], ys[li][i]); g.lineTo(xs[li+1], ys[li+1][j]); g.stroke(); }
+  });
+  sizes.forEach((n, li) => ys[li].forEach(y => { g.fillStyle = li===0 && head==='slot' && y > ys[0][255] ? P : ink; g.beginPath(); g.arc(xs[li], y, n>100?1.2:3, 0, 7); g.fill(); }));
+  g.font = '13px Literata, Georgia, serif'; g.fillStyle = mute; g.textBaseline = 'middle';
+  g.textAlign = 'left'; g.fillText(labels[0][0], xs[0]-4, 10);
+  if (labels[1].length === 1) { g.textAlign = 'center'; g.fillText(labels[1][0], xs[1], 10); }
+  const last = sizes.length-1, ll = labels[last];
+  g.textAlign = 'left'; g.fillStyle = ink;
+  if (ll.length === sizes[last]) ll.forEach((t,i) => g.fillText(t, xs[last]+10, ys[last][i])); else g.fillText(ll[0], xs[last]+10, ys[last][0]);
+  g.fillStyle = mute; g.font = '12px Literata, Georgia, serif';
+  g.fillText(layers.some(l => l.data.length > 5000) ? '(in the big layer, weights under 30% of the strongest are hidden so the pattern shows)' : '', padL, h-6);
+}
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { head = b.dataset.h; document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x===b)); drawHeads(); }));
+
+/* ---------- wiring ---------- */
+$('moment').addEventListener('input', e => setMoment(+e.target.value));
+$('play').addEventListener('click', () => {
+  if (timer) { clearInterval(timer); timer = null; $('play').textContent = 'Play'; return; }
+  $('play').textContent = 'Pause';
+  timer = setInterval(() => { setMoment((mi+1) % B.moments.length); }, 350);
+});
+const ro = new ResizeObserver(() => { if (B) { drawField(); drawArch(); drawHeads(); } }); ro.observe(document.body);
+
+Promise.all([fetch('model.json').then(r=>r.json()), fetch('battle.json').then(r=>r.json()), fetch('weights.txt').then(r=>r.text()).then(t => { const b = atob(t.trim()), u = new Uint8Array(b.length); for (let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u.buffer; })]).then(([m,b,w]) => {
+  M = m; B = b; W = new Float32Array(w);
+  const stage = {'000003,9,50,2':'EoC Moon Ch.3','000003,9,49,1':'EoC Moon Ch.2','000003,9,47,0':'EoC Moon Ch.1'}[B.stage] || B.stage;
+  $('figs').innerHTML = [[M.n_params.toLocaleString(), 'weights and biases'], [(M.step/1e6).toFixed(2)+'M', 'training steps'],
+    [B.result>0?'Won':B.result<0?'Lost':'Timed out', `${stage}, lv${B.level}, ${B.treasures==='none'?'no treasures':'treasures'}`], [Math.round(B.seconds)+' s', 'battle length']]
+    .map(([a,c]) => `<div><b>${esc(a)}</b><span>${esc(c)}</span></div>`).join('');
+  $('moment').max = B.moments.length-1;
+  drawArch(); drawHeat(); drawFilters(); drawHeads();
+  setMoment(Math.min(B.moments.length-1, Math.floor(B.moments.length*0.4)));
+}).catch(() => { $('figs').innerHTML = '<div><b>!</b><span>Could not load the network files</span></div>'; });
+}
+</script>
