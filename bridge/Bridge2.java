@@ -390,7 +390,8 @@ public class Bridge2 {
                 }
             } else {
                 if (last > hp) stepCatDmg += last - hp;
-                if (last > 0 && hp <= 0) stepLostValue += unitPrice.getOrDefault(e, 0.0);
+                // value of cats that died; cheap fodder (< 200c) is meant to die, so it doesn't count
+                if (last > 0 && hp <= 0) { double pr = unitPrice.getOrDefault(e, 0.0); if (pr >= 200) stepLostValue += pr; }
             }
             lastHp.put(e, hp);
         }

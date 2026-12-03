@@ -63,7 +63,7 @@ def save(path):
                 "curriculum": env.cur.state()}, path + ".tmp")
     os.replace(path + ".tmp", path)
 
-gamma, lam, clip, epochs, mb = 0.995, 0.95, 0.2, 4, 512
+gamma, lam, clip, epochs, mb = 0.999, 0.95, 0.2, 4, 512   # 0.999: looks ~1000 decisions (~5 min) ahead
 N, T = args.envs, args.rollout
 recent = deque(maxlen=300)
 log = open(os.path.join(args.out, "log.jsonl"), "a")

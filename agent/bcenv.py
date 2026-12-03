@@ -174,11 +174,11 @@ class Episode:
         eb = (prev["ebase"][0] - s["ebase"][0]) / s["ebase"][1]
         ub = (prev["ubase"][0] - s["ubase"][0]) / s["ubase"][1]
         r = {}
-        r["enemy_base"] = 5.0 * eb                                  # push the enemy base
+        r["enemy_base"] = 1.0 * eb                                  # push the enemy base (small: winning is what counts)
         r["own_base"] = -5.0 * ub                                   # protect your base
         r["bounty"] = 0.5 * s["bounty"] / max(s["maxMoney"], 1000)  # money earned from kills
-        r["damage_dealt"] = 1.0 * s["dmg"] / max(s["ebase"][1], 1)  # hurting enemies at all
-        r["cats_lost"] = -0.5 * s["lost"] / max(s["maxMoney"], 1000)  # money thrown away on dying cats
+        r["damage_dealt"] = 0.3 * s["dmg"] / max(s["ebase"][1], 1)  # hurting enemies at all (small: don't farm)
+        r["cats_lost"] = -0.5 * s["lost"] / max(s["maxMoney"], 1000)  # money thrown away on dying cats (>=200c only)
         capped = s["maxMoney"] > 0 and s["money"] >= 0.98 * s["maxMoney"]
         ready = sum(1 for p, c, _, _ in s["slots"] if p >= 0 and c == 0)
         r["money_capped"] = -(0.01 + 0.002 * ready) if capped else 0.0   # wasted income + idle cooldowns
@@ -193,12 +193,13 @@ class Episode:
             if thr not in after and s["result"] == 0:
                 r["boss_prepared"] += (3.0 if t[1] else 1.0) * (readiness(prev) - 0.5)
         # While a trigger is still pending, investing in the wallet (worker level) is a good use of time.
-        r["wallet_build"] = 0.05 * (s["workLv"] - prev["workLv"]) if before else 0.0
+        # Worker levels (more income, bigger wallet) pay off in every battle; a bit more before a boss trigger.
+        r["wallet_build"] = (0.15 if before else 0.1) * (s["workLv"] - prev["workLv"])
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
-            r["win"] = 10.0 + 10.0 * (1 - s["time"] / (MAX_SECONDS * 30))  # faster wins pay more
+            r["win"] = 30.0 + 5.0 * (1 - s["time"] / (MAX_SECONDS * 30))   # winning is the goal; faster pays a bit more
         elif s["result"] < 0:
-            r["loss"] = -5.0
+            r["loss"] = -10.0
         for k, v in r.items():
             self.parts[k] += v
         return sum(r.values())

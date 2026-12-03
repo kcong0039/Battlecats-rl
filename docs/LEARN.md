@@ -100,15 +100,16 @@ what the agent is getting better at:
 
 | Part | Reward | Why |
 |---|---|---|
-| `enemy_base` | +5 × fraction of enemy base HP destroyed | the goal |
+| `enemy_base` | +1 × fraction of enemy base HP destroyed | small: damaging the base follows from beating the boss |
 | `own_base` | −5 × fraction of your base HP lost | don't lose |
 | `bounty` | +0.5 × money from kills ÷ max wallet | farming: stall with a cheap meat shield, kill for money |
-| `damage_dealt` | + damage to enemies ÷ enemy base HP | hurting enemies at all, early signal |
-| `cats_lost` | −0.5 × cost of cats that died ÷ max wallet | wasting money on cats that die for nothing |
+| `damage_dealt` | +0.3 × damage to enemies ÷ enemy base HP | hurting enemies at all, early signal (small, so it doesn't farm) |
+| `cats_lost` | −0.5 × cost of cats that died ÷ max wallet (cats ≥200¢ only) | wasting money on cats that die for nothing; fodder is meant to die |
 | `money_capped` | −0.01 per step at max money, −0.002 per ready slot | income and cooldowns going to waste |
 | `cannon_idle` | −0.005 per step the cannon is full while enemies are on the field | use your cannon |
-| `win` | +10, plus up to +10 more for winning fast | the goal, and speed |
-| `loss` | −5 | |
+| `wallet_build` | +0.1 per worker level (+0.15 before a boss trigger) | income and wallet size win long battles |
+| `win` | +30, plus up to +5 more for winning fast | the goal |
+| `loss` | −10 | |
 | timeout | −2 | stalling forever |
 
 Your Doge Dark example falls out of this: a Manic Mohawk costs little
@@ -164,7 +165,8 @@ The loop, in plain words:
    probability it gave that action, the reward, and its value estimate.
 2. **Score each decision.** Compute the *advantage*: did things go better or
    worse than the network's own value estimate expected? (Generalized Advantage
-   Estimation, `gamma=0.995` so it cares about rewards ~200 steps ahead, about a minute.)
+   Estimation, `gamma=0.999` so it cares about rewards ~1000 steps ahead, about 5 minutes: long enough to
+   see a slow wallet build-up pay off.)
 3. **Update.** Nudge the network so actions with positive advantage become more
    likely, and negative ones less. PPO's trick is the **clip**: it refuses to
    change any action's probability by more than ±20% per update, so one lucky
@@ -174,6 +176,13 @@ The loop, in plain words:
 
 The log line shows the win rate over the last 300 battles, and the average of
 every reward part, so you can watch it learn to, say, waste less money.
+
+## 5b. Warm start from a scripted player
+
+`heuristic.py` is a simple scripted player (cannon when ready, worker to level 5, spam the 2 cheapest cats,
+drop the priciest affordable cat behind them). `pretrain_bc.py` records it playing and trains the network
+to copy it (behaviour cloning) before PPO continues, so PPO starts from "plays like a basic human"
+instead of rediscovering it.
 
 ## 6. Running it
 
