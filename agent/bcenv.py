@@ -39,8 +39,8 @@ SLOT_EXTRA = 7
 
 class Bridge:
     """One JVM running BCU headless."""
-    def __init__(self, cp, home, seed=0):
-        cmd = ["java", "-Xmx1g", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4", "-Djava.awt.headless=true",
+    def __init__(self, cp, home, seed=0, heap="1g"):
+        cmd = ["java", f"-Xmx{heap}", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4", "-Djava.awt.headless=true",
                f"-Dbcu.home={home}", "-cp", cp, "Bridge2"]
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, bufsize=1)
@@ -155,91 +155,165 @@ class Episode:
 # ---------------------------------------------------------------- scenarios
 USER_LINEUP = ["0:2", "1:2", "2:2", "3:2", "4:2", "5:2", "6:2", "7:2", "8:2", "25:1"]
 
-def stage_pool():
+# Map collections to train on (BCU ids): main chapters (EoC/ItF/CotC + zombie outbreaks + Aku realms),
+# Stories of Legend, Uncanny Legends, and event stages.
+COLLECTIONS = ["000003", "000000", "000013", "000001"]
+EOC_MAPS = {9, 0, 1, 2}     # Empire of Cats and its zombie outbreaks
+
+
+def level_for(stage):
+    """k4f's rule: EoC ch.1 = lv10, EoC ch.2-3 = lv20, everything else lv30."""
+    mc, m, st, star = stage
+    if mc == "000003" and m in EOC_MAPS:
+        if m == 9:
+            ch = 1 if st == 47 else 2 if st == 49 else 3 if st == 50 else star + 1
+        else:
+            ch = m + 1                      # outbreak maps 0, 1, 2 = ch.1, 2, 3
+        return 10 if ch == 1 else 20
+    return 30
+
+
+def stage_pool(bridge):
     pool = []
-    for st in range(47):
-        for star in range(3):
-            pool.append(("000003", 9, st, star))               # Empire of Cats ch.1-3
-    for st, star in ((47, 0), (49, 1), (50, 2)):
-        pool.append(("000003", 9, st, star))                    # the three Moons
-    for m in (3, 4, 5, 6, 7, 8):                                # ItF and CotC ch.1-3
-        for st in range(48):
-            pool.append(("000003", m, st, 0))
+    for mc in COLLECTIONS:
+        bridge.send(f"maps {mc}")
+        maps = bridge.recv().get("maps", [])
+        for m, (n, nstars) in enumerate(maps):
+            if mc == "000003" and n <= 1:
+                continue
+            for st in range(n):
+                if mc == "000003" and m == 9:
+                    if st in (47, 48, 49, 50):
+                        continue
+                    for star in range(3):
+                        pool.append((mc, m, st, star))
+                else:
+                    for star in range(max(1, nstars)):
+                        pool.append((mc, m, st, star))
+    pool += [("000003", 9, 47, 0), ("000003", 9, 49, 1), ("000003", 9, 50, 2)]   # the Moons
     return pool
 
 
 class Curriculum:
-    """Samples stages the agent sometimes wins and sometimes loses (most to learn there)."""
+    """Favors stages the agent sometimes wins and sometimes loses: that's where it learns most."""
     def __init__(self, pool, rng):
         self.pool, self.rng = pool, rng
-        self.p = {sc: 0.5 for sc in pool}
-        self.n = {sc: 0 for sc in pool}
+        self.p = np.full(len(pool), 0.5)
+        self.n = np.zeros(len(pool))
+        self.index = {sc: i for i, sc in enumerate(pool)}
 
     def sample(self):
-        w = np.array([0.05 + self.p[s] * (1 - self.p[s]) + (0.3 if self.n[s] == 0 else 0) for s in self.pool])
-        i = self.rng.choice(len(self.pool), p=w / w.sum())
-        return self.pool[i]
+        w = 0.05 + self.p * (1 - self.p) + 0.3 * (self.n == 0)
+        return self.pool[self.rng.choice(len(self.pool), p=w / w.sum())]
 
     def update(self, sc, won):
-        self.n[sc] += 1
-        self.p[sc] = 0.9 * self.p[sc] + 0.1 * float(won)
+        i = self.index.get(sc)
+        if i is None:
+            return
+        self.n[i] += 1
+        self.p[i] = 0.9 * self.p[i] + 0.1 * float(won)
 
+    def state(self):
+        return {"p": self.p.tolist(), "n": self.n.tolist()}
 
-def random_lineup(rng, swap_prob=0.35):
-    lv = int(rng.integers(10, 31))
-    lu = [f"{u}:{lv + int(rng.integers(-3, 4))}" for u in USER_LINEUP]
-    lu = [f"{x.split(':')[0]}:{x.split(':')[1]}:{max(1, int(x.split(':')[2]))}" for x in lu]
-    if rng.random() < swap_prob:   # swap a few cats so it can't memorize one team
-        for _ in range(int(rng.integers(1, 4))):
-            k = int(rng.integers(0, 10))
-            u = int(rng.integers(9, 60))
-            lu[k] = f"{u}:{int(rng.integers(0, 3))}:{lv}"
-    return lu
+    def load(self, st):
+        if len(st.get("p", [])) == len(self.pool):
+            self.p, self.n = np.array(st["p"]), np.array(st["n"])
 
 
 class VecBattle:
-    """N parallel BCU battles; steps them all at once."""
-    def __init__(self, n, cp, home, seed=0, curriculum=True, fixed=None):
+    """N parallel BCU battles; steps them all at once. Restarts any bridge that crashes."""
+    def __init__(self, n, cp, home, seed=0, fixed=None, cache_dir="runs/cache"):
+        from lineups import build_lineup, load_catalog
+        self._build_lineup = build_lineup
+        self.cp, self.home = cp, home
         self.rng = np.random.default_rng(seed)
         self.bridges = [Bridge(cp, home) for _ in range(n)]
         self.names = self.bridges[0].feature_names
-        self.cur = Curriculum(stage_pool(), self.rng)
-        self.fixed = fixed  # (stage tuple, lineup list, treasures) to pin a scenario
+        self.fixed = fixed
+        # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
+        b0 = Bridge(cp, home, heap="6g")
+        b0.send(f"reset 1 000003 9 0 0 max {','.join(u + ':10' for u in USER_LINEUP)}"); b0.recv()
+        self.catalogs = {lv: load_catalog(b0, lv, cache_dir) for lv in (10, 20, 30)}
+        self.cur = Curriculum(stage_pool(b0), self.rng)
+        b0.close()
+        self.traits_cache = {}
         self.eps = [None] * n
         for i in range(n):
             self._reset(i)
 
-    def _scenario(self):
+    def _stage_traits(self, b, stage):
+        key = stage[:3]
+        if key not in self.traits_cache:
+            mc, m, st, _ = stage
+            b.send(f"stageinfo {mc} {m} {st}")
+            r = b.recv()
+            self.traits_cache[key] = r.get("traits", [0] * 17)
+        return self.traits_cache[key]
+
+    def _scenario(self, b):
         if self.fixed:
             return self.fixed
-        return (self.cur.sample(), random_lineup(self.rng), "none" if self.rng.random() < 0.5 else "max")
+        stage = self.cur.sample()
+        lv = level_for(stage)
+        if lv < 30 and self.rng.random() < 0.4:
+            lineup = [u + f":{lv}" for u in USER_LINEUP]          # your EoC team
+        else:
+            lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv)
+        treasures = str(self.rng.choice(["0", "0.5", "1"])) if lv < 30 else str(self.rng.choice(["0.5", "1", "1"]))
+        return (stage, lineup, treasures)
+
+    def _respawn(self, i):
+        try:
+            self.bridges[i].p.kill()
+        except Exception:
+            pass
+        self.bridges[i] = Bridge(self.cp, self.home)
 
     def _reset(self, i):
-        for attempt in range(5):
-            sc = self._scenario()
-            (mc, m, st, star), lu, tr = sc
-            self.bridges[i].send(f"reset {int(self.rng.integers(1 << 62))} {mc} {m} {st} {star} {tr} {','.join(lu)}")
-            s = self.bridges[i].recv()
-            if "error" not in s:
+        for attempt in range(8):
+            try:
+                sc = self._scenario(self.bridges[i])
+                (mc, m, st, star), lu, tr = sc
+                self.bridges[i].send(f"reset {int(self.rng.integers(1 << 62))} {mc} {m} {st} {star} {tr} {','.join(lu)}")
+                s = self.bridges[i].recv()
+            except Exception:
+                self._respawn(i)
+                continue
+            if "error" not in s and s["ebase"][1] > 0:
                 ep = Episode(sc, self.names)
                 ep.absorb(s)
                 self.eps[i] = ep
                 return
-        raise RuntimeError(f"could not start a battle: {s}")
+            self.cur.update(sc[0], False) if attempt > 5 else None
+        raise RuntimeError("could not start a battle after 8 tries")
 
     def observe(self):
         obs = [e.obs() for e in self.eps]
         return ({k: np.stack([o[k] for o in obs]) for k in obs[0]}, np.stack([e.mask() for e in self.eps]))
 
     def step(self, actions):
+        n = len(self.bridges)
         for b, a in zip(self.bridges, actions):
             a = int(a)
             bridge_act = -1 if a == 0 else (a - 1 if a <= 10 else (10 if a == 11 else 11))
-            b.send(f"step {bridge_act} {FRAMES_PER_STEP}")
-        rewards, dones, infos = np.zeros(len(self.bridges), np.float32), np.zeros(len(self.bridges), bool), []
-        for i, b in enumerate(self.bridges):
-            s = b.recv()
+            try:
+                b.send(f"step {bridge_act} {FRAMES_PER_STEP}")
+            except Exception:
+                pass
+        rewards, dones, infos = np.zeros(n, np.float32), np.zeros(n, bool), []
+        for i in range(n):
+            try:
+                s = self.bridges[i].recv()
+            except Exception:
+                s = {"error": "bridge died"}
+                self._respawn(i)
             ep = self.eps[i]
+            if "error" in s:                       # odd stage the engine can't run: drop it, no reward
+                rewards[i], dones[i] = 0.0, True
+                infos.append(None)
+                self._reset(i)
+                continue
             prev = ep.s
             ep.absorb(s)
             r = ep.reward(prev, s)
@@ -251,8 +325,8 @@ class VecBattle:
             info = None
             if done:
                 self.cur.update(ep.sc[0], s["result"] > 0)
-                info = {"result": s["result"], "seconds": s["time"] / 30, "stage": ep.sc[0],
-                        "parts": dict(ep.parts), "enemy_base_left": s["ebase"][0] / s["ebase"][1]}
+                info = {"result": s["result"], "seconds": s["time"] / 30, "stage": ep.sc[0], "lineup": ep.sc[1],
+                        "treasures": ep.sc[2], "parts": dict(ep.parts), "enemy_base_left": s["ebase"][0] / s["ebase"][1]}
                 self._reset(i)
             infos.append(info)
         return rewards, dones, infos

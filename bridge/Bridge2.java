@@ -174,6 +174,19 @@ public class Bridge2 {
                         out.println("{\"stages\":" + jsonStrings(ids) + ",\"stars\":" + Arrays.toString(sm.stars) + "}");
                         break;
                     }
+                    case "catalog": catalog(Integer.parseInt(t[1])); break;
+                    case "stageinfo": stageInfo(t[1], Integer.parseInt(t[2]), t[3]); break;
+                    case "maps": {
+                        MapColc mcc = MapColc.get(t[1]);
+                        StringBuilder sb2 = new StringBuilder("{\"maps\":[");
+                        for (int i = 0; i < mcc.maps.size(); i++) {
+                            StageMap smm = mcc.maps.get(i);
+                            if (i > 0) sb2.append(",");
+                            sb2.append("[").append(smm.list.size()).append(",").append(smm.stars.length).append("]");
+                        }
+                        out.println(sb2.append("]}"));
+                        break;
+                    }
                     case "quit": return;
                     default: out.println("{\"error\":\"unknown command\"}");
                 }
@@ -198,10 +211,14 @@ public class Bridge2 {
         if (stage == null) throw new IllegalArgumentException("stage not found");
         int star = Integer.parseInt(t[5]);
         BasisLU b = buildLineup(t[7]).copy();
-        if (t[6].equals("none")) {
+        double tf = t[6].equals("none") ? 0 : t[6].equals("max") ? 1 : Double.parseDouble(t[6]);
+        if (tf < 1) {
+            // Scale treasures (story/fruit/god/alien/star) down to a fraction of max. Tech upgrades are kept.
             Treasure tr = b.t();
-            Arrays.fill(tr.trea, 0); Arrays.fill(tr.fruit, 0); Arrays.fill(tr.gods, 0);
-            tr.alien = 0; tr.star = 0;
+            for (int i = 0; i < tr.trea.length; i++) tr.trea[i] = (int) Math.round(tr.trea[i] * tf);
+            for (int i = 0; i < tr.fruit.length; i++) tr.fruit[i] = (int) Math.round(tr.fruit[i] * tf);
+            for (int i = 0; i < tr.gods.length; i++) tr.gods[i] = (int) Math.round(tr.gods[i] * tf);
+            tr.alien = (int) Math.round(tr.alien * tf); tr.star = (int) Math.round(tr.star * tf);
         }
         basis = b;
         typeKey.clear();
@@ -222,10 +239,60 @@ public class Bridge2 {
             Unit u = UserProfile.getBCData().units.get(Integer.parseInt(p[0]));
             Form f = u.forms[Math.min(Integer.parseInt(p[1]), u.forms.length - 1)];
             lu.fs[k / 5][k % 5] = f;
-            lu.setLv(u, new Level(Integer.parseInt(p[2]), 0, new int[0]));
+            lu.setLv(u, makeLevel(f, Integer.parseInt(p[2])));
         }
         lu.renew();
         return b;
+    }
+
+    static Level makeLevel(Form f, int lv) {
+        Level l = new Level(f.du.getPCoin() == null ? 0 : f.du.getPCoin().info.size());
+        int cap = Math.max(1, f.unit.max);
+        l.setLevel(Math.min(lv, cap));
+        if (lv > cap && f.unit.maxp > 0) l.setPlusLevel(Math.min(lv - cap, f.unit.maxp));
+        return l;
+    }
+
+    /** One line per unit: id, form, rarity, display key, features at this level, base price, respawn frames. */
+    static void catalog(int lv) {
+        if (ctrl == null) throw new IllegalStateException("reset a battle first");
+        StringBuilder s = new StringBuilder("{\"units\":[");
+        boolean first = true;
+        for (Unit u : UserProfile.getBCData().units.getList()) {
+            for (int fi = 0; fi < u.forms.length; fi++) {
+                try {
+                    Form f = u.forms[fi];
+                    EForm ef = new EForm(f, makeLevel(f, lv));
+                    EUnit e = ef.getEntity(ctrl.sb, null, false, false);
+                    double[] feat = features(e);
+                    feat[9] = f.du.getPrice() * 1.5;
+                    if (!first) s.append(",");
+                    first = false;
+                    s.append("[").append(u.id.id).append(",").append(fi).append(",").append(u.rarity).append(",")
+                     .append(json(feat)).append(",").append(f.du.getPrice() * 1.5).append(",").append(f.du.getRespawn()).append("]");
+                } catch (Throwable ex) { /* skip units that can't be built headless */ }
+            }
+        }
+        out.println(s.append("]}"));
+    }
+
+    /** Traits and counts of enemies scripted in a stage. */
+    static void stageInfo(String mc, int map, String sid) {
+        StageMap sm = MapColc.get(mc).maps.get(map);
+        Stage stage = null;
+        for (Stage st : sm.list) if (st.id.toString().endsWith("/" + sid)) stage = st;
+        if (stage == null) throw new IllegalArgumentException("stage not found");
+        int[] traits = new int[N_TRAITS];
+        List<String> es = new ArrayList<>();
+        for (SCDef.Line l : stage.data.datas) {
+            Object ab = l.enemy == null ? null : l.enemy.get();
+            if (!(ab instanceof Enemy)) continue;
+            Enemy en = (Enemy) ab;
+            es.add("\"e" + en.id.id + "\"");
+            try { for (Trait tr : en.de.getTraits()) if (tr.id.id < N_TRAITS) traits[tr.id.id]++; } catch (Exception ignored) {}
+        }
+        out.println("{\"traits\":" + Arrays.toString(traits) + ",\"enemies\":[" + String.join(",", es) + "],\"len\":" + stage.len
+            + ",\"basehp\":" + stage.health + ",\"stars\":" + Arrays.toString(sm.stars) + "}");
     }
 
     static boolean apply(int act) {

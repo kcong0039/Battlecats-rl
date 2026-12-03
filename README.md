@@ -18,7 +18,11 @@ when to upgrade the wallet, when to fire the cannon, based on what's on the batt
    in `~/BCU`, run `java -jar BCU-Initializer.jar`, and let it finish downloading. Then quit BCU.
 3. `pip3 install -r requirements.txt`
 4. `scripts/setup_mac.sh ~/BCU`
-5. `source env.sh && cd agent && python3 train.py --envs 8`
+5. `scripts/train_forever.sh` trains nonstop (resumes after restarts, keeps the Mac awake). Stop with Ctrl+C or `touch agent/runs/main/STOP`.
+
+The first run spends a few minutes building a catalog of every cat (cached afterwards).
+Training covers ~5,000 stages (main chapters, zombie outbreaks, Aku, Legend, Uncanny Legends, events) with lineups
+built per stage from every cat in the game (`agent/lineups.py`). EoC Ch.1 uses level 10, EoC Ch.2-3 level 20, everything else level 30.
 
 ## Layout
 
@@ -27,7 +31,9 @@ when to upgrade the wallet, when to fire the cannon, based on what's on the batt
 | `bridge/` | Java: runs BCU battles with no window, talks JSON over stdin/stdout |
 | `agent/bcenv.py` | Environment: observations, legal-action masks, rewards, stage curriculum |
 | `agent/model.py` | The neural network (CNN + slot scorer + value head) |
-| `agent/train.py` | PPO training loop |
+| `agent/train.py` | PPO training loop (runs forever by default, auto-resumes) |
+| `agent/lineups.py` | Builds a lineup for each stage from every cat: meat shields, trait counters, a long-ranger, attackers |
+| `scripts/train_forever.sh` | Nonstop training with auto-restart |
 | `agent/evaluate.py` | Play a checkpoint on one stage and report results |
 | `agent/export_viz.py` | Export a checkpoint for the network visualizer |
 | `viz/` | Interactive page showing every layer and weight |
