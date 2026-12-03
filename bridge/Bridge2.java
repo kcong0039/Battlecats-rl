@@ -17,7 +17,7 @@ import java.util.*;
  * Headless BCU battle server, v2: generic across stages and lineups.
  *
  * Commands (one per line, replies are one JSON line):
- *   reset <seed> <mapColc> <map> <stageId> <star> <treasures:max|none> <lineup>
+ *   reset <seed> <mapColc> <map> <stageId> <star> <treasures: max | none | 0-1 fraction | p:E:I:C progress> <lineup>
  *       lineup = 10 comma-separated "unitId:form:level" or "-"
  *   step <action> <frames>     action: -1 wait, 0-9 deploy slot, 10 wallet, 11 cannon
  *   stages <mapColc> <map>     list stage ids in a map
@@ -216,6 +216,19 @@ public class Bridge2 {
         if (stage == null) throw new IllegalArgumentException("stage not found");
         int star = Integer.parseInt(t[5]);
         BasisLU b = buildLineup(t[7]).copy();
+        if (t[6].startsWith("p:")) {
+            // Progress-based treasures: "p:E:I:C" = chapters' worth of treasures from Empire of Cats, Into the Future
+            // and Cats of the Cosmos (0-3 each, fractions = part of a chapter). Only what a player has earned
+            // before this stage. Tech (cat base) upgrades are kept.
+            String[] p = t[6].split(":");
+            double e = Double.parseDouble(p[1]) / 3, it = Double.parseDouble(p[2]) / 3, c = Double.parseDouble(p[3]);
+            Treasure tr = b.t();
+            for (int i = 0; i < tr.trea.length; i++) tr.trea[i] = (int) Math.round(tr.trea[i] * e);
+            for (int i = 0; i < tr.fruit.length; i++) tr.fruit[i] = (int) Math.round(tr.fruit[i] * it);
+            tr.alien = (int) Math.round(tr.alien * it);
+            tr.star = (int) Math.round(tr.star * c / 3);
+            for (int i = 0; i < tr.gods.length; i++) tr.gods[i] = (int) Math.round(tr.gods[i] * Math.max(0, Math.min(1, c - i)));
+        } else {
         double tf = t[6].equals("none") ? 0 : t[6].equals("max") ? 1 : Double.parseDouble(t[6]);
         if (tf < 1) {
             // Scale treasures (story/fruit/god/alien/star) down to a fraction of max. Tech upgrades are kept.
@@ -224,6 +237,7 @@ public class Bridge2 {
             for (int i = 0; i < tr.fruit.length; i++) tr.fruit[i] = (int) Math.round(tr.fruit[i] * tf);
             for (int i = 0; i < tr.gods.length; i++) tr.gods[i] = (int) Math.round(tr.gods[i] * tf);
             tr.alien = (int) Math.round(tr.alien * tf); tr.star = (int) Math.round(tr.star * tf);
+        }
         }
         basis = b;
         typeKey.clear();

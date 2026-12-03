@@ -198,6 +198,30 @@ FOCUS = {
 }
 
 
+def treasures_for(stage, rng):
+    """Only the treasures a player has earned before this stage: "p:E:I:C" = chapters of Empire of Cats,
+    Into the Future and Cats of the Cosmos treasures (0-3 each). Within the current chapter, the share of
+    stages before this one. Earned treasures aren't always top quality, so each part is scaled by 0.7-1."""
+    mc, m, st, star = stage
+    q = lambda: rng.uniform(0.7, 1.0)
+    E = I = C = 0.0
+    if mc == "000003" and m == 9:                        # Empire of Cats: star picks the chapter; Moons 47/49/50
+        ch = 1 if st == 47 else 2 if st == 49 else 3 if st == 50 else star + 1
+        f = 1.0 if st >= 47 else st / 47
+        E = ((ch - 1) + f) * q()
+    elif mc == "000003" and m in (3, 4, 5):              # Into the Future ch.1-3 (Moon = stage 47)
+        E, I = 3 * q(), ((m - 3) + min(st, 47) / 47) * q()
+    elif mc == "000003" and m in (6, 7, 8):              # Cats of the Cosmos ch.1-3
+        E, I, C = 3 * q(), 3 * q(), ((m - 6) + min(st, 47) / 47) * q()
+    elif mc == "000003" and m in (0, 1, 2):              # zombie outbreaks of EoC: after EoC, during ItF
+        E, I = 3 * q(), rng.uniform(0, 3) * q()
+    elif mc == "000013":                                 # Uncanny Legends: far beyond the main chapters
+        E, I, C = 3 * q(), 3 * q(), 3 * q()
+    else:                                                # Stories of Legend, events, other: EoC+ItF done, some CotC
+        E, I, C = 3 * q(), 3 * q(), rng.uniform(0, 3) * q()
+    return f"p:{E:.3f}:{I:.3f}:{C:.3f}"
+
+
 def level_for(stage):
     """k4f's rule: EoC ch.1 = lv10, EoC ch.2-3 = lv20, everything else lv30."""
     mc, m, st, star = stage
@@ -307,7 +331,7 @@ class VecBattle:
         else:
             owned = self._owned(self.rng, self.unitmeta, self._tier(stage))   # only cats a player could have by now
             lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv, owned)
-        treasures = str(self.rng.choice(["0", "0.5", "1"])) if lv < 30 else str(self.rng.choice(["0.5", "1", "1"]))
+        treasures = treasures_for(stage, self.rng)          # only treasures earned before this stage
         return (stage, lineup, treasures)
 
     def _respawn(self, i):

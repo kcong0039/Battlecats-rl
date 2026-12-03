@@ -15,7 +15,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("ckpt")
 ap.add_argument("--stage", default="000003,9,50,2")
 ap.add_argument("--level", type=int, default=20)
-ap.add_argument("--treasures", default="none")
+ap.add_argument("--treasures", default="auto", help='"auto" = earned before this stage, or none / max / 0-1')
 ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--envs", type=int, default=4)
 ap.add_argument("--lineup", default="yours", help='"yours" (your EoC team) or "built" (auto-built for the stage)')
@@ -23,6 +23,10 @@ a = ap.parse_args()
 
 mc, m, st, star = a.stage.split(",")
 stage = (mc, int(m), int(st), int(star))
+if a.treasures == "auto":
+    from bcenv import treasures_for
+    a.treasures = treasures_for(stage, np.random.default_rng(0))
+    print("treasures:", a.treasures)
 fixed = (stage, [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed,
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))

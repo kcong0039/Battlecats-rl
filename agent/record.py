@@ -1,6 +1,6 @@
 """Record the agent playing a battle in BCU's own battle renderer, as an MP4.
 
-Usage: python3 record.py runs/main/latest.pt --stage 000003,5,47,0 --level 30 --treasures 1 --lineup built
+Usage: python3 record.py runs/main/latest.pt --stage 000003,5,47,0 --level 30 --lineup built
        --out videos/itf_moon3.mp4 [--seed 3] [--every 2] [--size 1280x720]
 Frames are drawn by BCU's battle painter (same art and UI as the BCU window), one PNG every `--every`
 game frames, then joined with ffmpeg. With --every 2 the video plays at 2x speed (30 fps of 15 fps capture).
@@ -22,7 +22,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("ckpt")
 ap.add_argument("--stage", default="000003,5,47,0")
 ap.add_argument("--level", type=int, default=30)
-ap.add_argument("--treasures", default="1")
+ap.add_argument("--treasures", default="auto", help='"auto" = earned before this stage, or none / max / 0-1')
 ap.add_argument("--lineup", default="built", help='"yours" or "built"')
 ap.add_argument("--out", default="videos/battle.mp4")
 ap.add_argument("--seed", type=int, default=1)
@@ -34,6 +34,10 @@ a = ap.parse_args()
 
 mc, m, st, star = a.stage.split(",")
 stage = (mc, int(m), int(st), int(star))
+if a.treasures == "auto":
+    from bcenv import treasures_for
+    a.treasures = treasures_for(stage, np.random.default_rng(0))
+    print("treasures:", a.treasures)
 env = VecBattle(1, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=a.seed,
                 fixed=(stage, [u + f":{a.level}" for u in USER_LINEUP], a.treasures),
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
