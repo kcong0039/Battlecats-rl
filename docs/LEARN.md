@@ -192,6 +192,17 @@ Stage ids: Empire of Cats is map `9` of collection `000003` (stages 0-46, plus
 the Moons: 47 = Ch.1, 49 = Ch.2, 50 = Ch.3; star 0/1/2 = Ch.1/2/3).
 Into the Future = maps 3-5, Cats of the Cosmos = maps 6-8.
 
+## 6a. Meat shield awareness (slot attention)
+
+Deploying an expensive backliner only pays if something cheap is standing in front of it. Two pieces:
+- **Cover features** for every slot (`Episode.cover`): if this cat walked out now it would stop about its
+  range behind the enemy front. We add up our cats between that spot and the enemy front (their HP and
+  count), estimate how many seconds that shield survives the front enemies' DPS, and whether the front
+  enemies outrange it.
+- **Slot attention** (`BattleNet.attend`): each slot's cat embedding is a query that attends over the 48
+  battlefield columns from the CNN (plus a learned position code). So the scorer for "deploy the 4500¢
+  cat" can look exactly at the stretch of field between where it would stand and the enemy front.
+
 ## 6b. Watching it play
 
 `agent/record.py` replays a battle with the trained agent and draws every frame with BCU's own battle

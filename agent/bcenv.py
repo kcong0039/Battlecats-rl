@@ -34,7 +34,7 @@ def norm_type_features(raw, names):
     return np.clip(out, 0, 3)
 
 N_STATS = 20   # 14 battle stats + 6 about upcoming base-HP triggers (bosses)
-SLOT_EXTRA = 7
+SLOT_EXTRA = 11   # price, cost, cooldown x2, affordable, ready, empty + 4 meat-shield cover features
 
 
 class Bridge:
@@ -92,6 +92,7 @@ class Episode:
     def __init__(self, scenario, feature_names):
         self.sc = scenario
         self.names = feature_names
+        self.ix = {n: i for i, n in enumerate(feature_names)}
         self.types = {}          # key -> normalized feature vector
         self.raw_types = {}
         self.s = None
@@ -130,12 +131,33 @@ class Episode:
         slots = np.zeros((10, F + SLOT_EXTRA), np.float32)
         for k, (price, cool, maxc, key) in enumerate(s["slots"]):
             if price < 0 or key < 0:
-                slots[k, -1] = 1.0  # empty / unusable slot
+                slots[k, F + 6] = 1.0  # empty / unusable slot
                 continue
             slots[k, :F] = self.types[key]
             slots[k, F:] = [price / 5000, math.log1p(price) / 9, cool / max(maxc, 1), maxc / 900,
-                            float(s["money"] >= price), float(s["money"] >= price and cool == 0), 0.0]
+                            float(s["money"] >= price), float(s["money"] >= price and cool == 0), 0.0,
+                            *self.cover(key)]
         return {"lane": lane, "stats": stats, "slots": slots}
+
+    def cover(self, key):
+        """Would this cat be protected if deployed now? It walks up until the enemy front is in its range,
+        so it stands about `range` behind the front. Meat shield = our cats between it and the enemy front.
+        Returns [shield HP, shield count, seconds the shield lasts vs the front enemies' DPS, outranged]."""
+        s, ix = self.s, self.ix
+        raw = self.raw_types[key][0]
+        rng_ = max(raw[ix["range"]], 1.0)
+        enemies = [(e[2], e[1], e[3]) for e in s["ents"] if e[0] == 1]
+        if not enemies:
+            return [0.0, 0.0, math.log1p(60) / 5, 0.0]
+        front = max(p for p, _, _ in enemies)            # enemies walk toward our base (higher pos)
+        stand = front + rng_
+        shield = [(p, hp) for d, _, p, hp, _ in s["ents"] if d != 1 and front - 50 <= p < stand]
+        shield_hp = sum(hp for _, hp in shield)
+        near = [(k2, hp) for p, k2, hp in enemies if p >= front - 400]
+        dps = sum(self.raw_types[k2][0][ix["dps"]] for k2, _ in near if k2 in self.raw_types)
+        reach = max((self.raw_types[k2][0][ix["range"]] for k2, _ in near if k2 in self.raw_types), default=0.0)
+        secs = shield_hp / max(dps, 1.0)
+        return [math.log1p(shield_hp) / 14, len(shield) / 10, math.log1p(min(secs, 600)) / 6.5, min(reach / rng_, 3) / 3]
 
     def mask(self):
         s = self.s
