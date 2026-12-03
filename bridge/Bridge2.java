@@ -178,6 +178,7 @@ public class Bridge2 {
                         out.println("{\"stages\":" + jsonStrings(ids) + ",\"stars\":" + Arrays.toString(sm.stars) + "}");
                         break;
                     }
+                    case "unitmeta": unitMeta(); break;
                     case "catalog": catalog(Integer.parseInt(t[1])); break;
                     case "stageinfo": stageInfo(t[1], Integer.parseInt(t[2]), t[3]); break;
                     case "maps": {
@@ -258,6 +259,30 @@ public class Bridge2 {
     }
 
     /** One line per unit: id, form, rarity, display key, features at this level, base price, respawn frames. */
+    /** How each cat is obtained, from the game's own data: unitbuy.csv (unlock type, source code) and
+     *  GatyaDataSetR1.csv (how many gacha banners include it: permanent-pool cats are in hundreds, collabs in few).
+     *  Prints [[id, rarity, unlockType(col12), source(col23), unlockStage(col0), bannerCount], ...]. */
+    static void unitMeta() {
+        Map<Integer, Integer> banners = new HashMap<>();
+        for (String line : common.system.files.VFile.readLine("./org/data/GatyaDataSetR1.csv"))
+            for (String x : line.split(",")) {
+                x = x.trim();
+                if (x.isEmpty()) continue;
+                try { int id = Integer.parseInt(x); if (id >= 0) banners.merge(id, 1, Integer::sum); } catch (NumberFormatException e) { }
+            }
+        StringBuilder sb = new StringBuilder("{\"units\":[");
+        int i = 0;
+        for (String line : common.system.files.VFile.readLine("./org/data/unitbuy.csv")) {
+            String[] c = line.split(",");
+            if (c.length < 24) { i++; continue; }
+            if (sb.charAt(sb.length() - 1) != '[') sb.append(',');
+            sb.append('[').append(i).append(',').append(c[13].trim()).append(',').append(c[12].trim()).append(',')
+              .append(c[23].trim()).append(',').append(c[0].trim()).append(',').append(banners.getOrDefault(i, 0)).append(']');
+            i++;
+        }
+        out.println(sb.append("]}"));
+    }
+
     static void catalog(int lv) {
         if (ctrl == null) throw new IllegalStateException("reset a battle first");
         StringBuilder s = new StringBuilder("{\"units\":[");

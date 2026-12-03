@@ -262,7 +262,8 @@ class Curriculum:
 class VecBattle:
     """N parallel BCU battles; steps them all at once. Restarts any bridge that crashes."""
     def __init__(self, n, cp, home, seed=0, fixed=None, cache_dir="runs/cache", focus=None, focus_frac=0.6):
-        from lineups import build_lineup, load_catalog
+        from lineups import build_lineup, load_catalog, load_unitmeta, owned_units, tier_for
+        self._owned, self._tier = owned_units, tier_for
         self._build_lineup = build_lineup
         self.cp, self.home = cp, home
         self.rng = np.random.default_rng(seed)
@@ -274,6 +275,7 @@ class VecBattle:
         b0 = Bridge(cp, home, heap="6g")
         b0.send(f"reset 1 000003 9 0 0 max {','.join(u + ':10' for u in USER_LINEUP)}"); b0.recv()
         self.catalogs = {lv: load_catalog(b0, lv, cache_dir) for lv in (10, 20, 30)}
+        self.unitmeta = load_unitmeta(b0, cache_dir)
         self.cur = Curriculum(stage_pool(b0), self.rng)
         b0.close()
         self.traits_cache = {}
@@ -303,7 +305,8 @@ class VecBattle:
         if lv < 30 and self.rng.random() < 0.4:
             lineup = [u + f":{lv}" for u in USER_LINEUP]          # your EoC team
         else:
-            lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv)
+            owned = self._owned(self.rng, self.unitmeta, self._tier(stage))   # only cats a player could have by now
+            lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv, owned)
         treasures = str(self.rng.choice(["0", "0.5", "1"])) if lv < 30 else str(self.rng.choice(["0.5", "1", "1"]))
         return (stage, lineup, treasures)
 
