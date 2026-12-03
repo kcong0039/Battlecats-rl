@@ -30,7 +30,13 @@ if a.treasures == "auto":
 fixed = (stage, [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed,
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
-if a.lineup == "built":     # same lineup builder training uses, for this stage's enemy traits
+if a.lineup not in ("yours", "built"):     # a named comp (e.g. "itfmoons") or "id:form,id:form,..."
+    from bcenv import FOCUS_LINEUPS
+    comp = FOCUS_LINEUPS.get(a.lineup) or a.lineup.split(",")
+    env.fixed = (stage, [u + f":{a.level}" for u in comp], a.treasures)
+    for i in range(len(env.bridges)):
+        env._reset(i)
+elif a.lineup == "built":     # same lineup builder training uses, for this stage's enemy traits
     built = env._build_lineup(np.random.default_rng(1), env.catalogs[a.level], env._stage_traits(env.bridges[0], stage), a.level,
                               env._owned(np.random.default_rng(1), env.unitmeta, env._tier(stage)))
     print("lineup:", ",".join(built))

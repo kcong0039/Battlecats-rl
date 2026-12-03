@@ -244,6 +244,14 @@ def treasures_for(stage, rng):
     return f"p:{E:.3f}:{I:.3f}:{C:.3f}"
 
 
+# k4f's ItF Moon comp: Mohawk, Eraser, Catellite, Neo Psychocat, Can Can, Catyphoon, Courier, Marinmizu,
+# Bazibastra, Bahamut (Crazed form), all lv30. Used for ~30% of focus battles (and as the fixed test lineup);
+# the rest use built lineups so the agent doesn't overfit to one team.
+FOCUS_LINEUPS = {
+    "itfmoons": ["0:2", "1:2", "376:2", "197:1", "32:2", "267:2", "658:2", "360:1", "359:2", "25:1"],
+}
+
+
 def level_for(stage):
     """k4f's rule: EoC ch.1 = lv10, EoC ch.2-3 = lv20, everything else lv30."""
     mc, m, st, star = stage
@@ -317,6 +325,7 @@ class VecBattle:
         self.names = self.bridges[0].feature_names
         self.fixed = fixed
         self.focus, self.focus_frac = (FOCUS[focus] if focus else None), focus_frac
+        self.focus_lineup = FOCUS_LINEUPS.get(focus) if focus else None
         # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
         b0 = Bridge(cp, home, heap="6g")
         b0.send(f"reset 1 000003 9 0 0 max {','.join(u + ':10' for u in USER_LINEUP)}"); b0.recv()
@@ -345,6 +354,8 @@ class VecBattle:
             # harder focus stages come up more often (curriculum win rate p)
             w = np.array([1.1 - self.cur.p[self.cur.index[f]] if f in self.cur.index else 0.6 for f in self.focus])
             stage = self.focus[self.rng.choice(len(self.focus), p=w / w.sum())]
+            if self.focus_lineup and self.rng.random() < 0.3:
+                return (stage, [u + f":{level_for(stage)}" for u in self.focus_lineup], treasures_for(stage, self.rng))
         else:
             stage = self.cur.sample()
         lv = level_for(stage)

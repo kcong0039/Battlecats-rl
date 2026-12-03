@@ -41,7 +41,13 @@ if a.treasures == "auto":
 env = VecBattle(1, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=a.seed,
                 fixed=(stage, [u + f":{a.level}" for u in USER_LINEUP], a.treasures),
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
-if a.lineup == "built":
+if a.lineup not in ("yours", "built"):     # a named comp (e.g. "itfmoons") or "id:form,id:form,..."
+    from bcenv import FOCUS_LINEUPS
+    comp = FOCUS_LINEUPS.get(a.lineup) or a.lineup.split(",")
+    env.fixed = (stage, [u + f":{a.level}" for u in comp], a.treasures)
+    for i in range(len(env.bridges)):
+        env._reset(i)
+elif a.lineup == "built":
     built = env._build_lineup(np.random.default_rng(a.seed), env.catalogs[a.level],
                               env._stage_traits(env.bridges[0], stage), a.level,
                               env._owned(np.random.default_rng(a.seed), env.unitmeta, env._tier(stage)))
