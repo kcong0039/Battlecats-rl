@@ -225,8 +225,10 @@ public class Bridge2 {
             Treasure tr = b.t();
             for (int i = 0; i < tr.trea.length; i++) tr.trea[i] = (int) Math.round(tr.trea[i] * e);
             for (int i = 0; i < tr.fruit.length; i++) tr.fruit[i] = (int) Math.round(tr.fruit[i] * it);
-            tr.alien = (int) Math.round(tr.alien * it);
-            tr.star = (int) Math.round(tr.star * c / 3);
+            // crystals (alien / starred-alien strength) are counted in whole treasure sets, not scaled by quality:
+            // p:E:I:C[:alienCrystals 0-600[:starCrystals 0-1500]]
+            tr.alien = p.length > 4 ? (int) Math.round(Double.parseDouble(p[4])) : (int) Math.round(tr.alien * it);
+            tr.star = p.length > 5 ? (int) Math.round(Double.parseDouble(p[5])) : (int) Math.round(tr.star * c / 3);
             for (int i = 0; i < tr.gods.length; i++) tr.gods[i] = (int) Math.round(tr.gods[i] * Math.max(0, Math.min(1, c - i)));
         } else {
         double tf = t[6].equals("none") ? 0 : t[6].equals("max") ? 1 : Double.parseDouble(t[6]);
