@@ -1,0 +1,7 @@
+runs/
+bridge/out/
+*.pt
+env.sh
+__pycache__/
+shots/
+.venv/

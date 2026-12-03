@@ -1,0 +1,207 @@
+# How this works: a walkthrough
+
+This explains every piece of the Battle Cats agent, in the order the data flows.
+The network is written in **PyTorch** (Python). The game runs in **BCU**
+(Battle Cats Ultimate, a fan-made Java remake of the battle engine).
+The learning algorithm is **PPO** (Proximal Policy Optimization), written out
+by hand in `agent/train.py` so you can read every line of it.
+
+```
+ BCU battle engine (Java)  <-- text commands -->  Python env  -->  PyTorch network  -->  action
+   bridge/Bridge2.java          stdin/stdout       agent/bcenv.py    agent/model.py
+                                                         ^                  |
+                                                         +---- reward ------+  (agent/train.py: PPO)
+```
+
+---
+
+## 1. Why a simulator instead of the real game
+
+Reinforcement learning works by trial and error, and it needs a lot of trials.
+A real battle takes about 3 minutes, so on a phone you'd get about 20 battles an
+hour, plus energy costs. The agent needs tens of thousands.
+
+BCU contains a full re-implementation of the battle rules: unit stats, enemy
+spawn scripts, knockback, abilities, money, cooldowns. We run it **with no
+window** and step it as fast as the CPU allows. A 3-minute battle takes about 1
+second, and we run several at once.
+
+## 2. The bridge (Java): `bridge/Bridge2.java`
+
+BCU is a Java program with a GUI. The bridge is a tiny Java program that:
+
+1. Loads BCU's game data without opening any windows (`Boot.java`,
+   `HeadlessContext.java`, `NoSound.java`).
+2. Creates a battle (`SBCtrl` is BCU's battle controller) for a stage, a lineup
+   and treasure settings.
+3. Reads commands from stdin and writes JSON to stdout:
+   - `reset <seed> <map collection> <map> <stage> <star> <treasures> <lineup>` starts a battle
+   - `step <action> <frames>` presses a button, then advances the battle (30 frames = 1 second)
+
+Each reply describes the battle: money, wallet level, cannon charge, base HP,
+each lineup slot's price and cooldown, and every unit on the field
+(`[side, type, position, hp, maxHp]`).
+
+It also tracks, per step, the things we reward: damage dealt to enemies,
+enemies killed, **bounty money** earned from kills, and the **value of cats
+lost** (what you paid for cats that died).
+
+### Units are described by what they are, not their names
+
+The first time a unit or enemy type appears, the bridge sends a **feature
+vector** for it: HP, DPS, range, speed, area or single attack, long distance,
+knockback count, attack interval, value (bounty for enemies, price for cats),
+17 trait flags (red, floating, black, metal, angel, alien, zombie, aku, relic,
+traitless, eva, witch, baron, beast, sage, villain, infernal), 22 ability flags
+(strong against, resist, massive damage, metal killer, zombie killer…) and 32
+proc flags (knockback, freeze, slow, crit, wave, surge, weaken, curse, warp,
+barrier, shield…).
+
+This is the key to **not overfitting to one stage**. The network never sees
+"Doge Dark". It sees "a black enemy with this much HP and this range". So what
+it learns about black enemies carries over to every black enemy in the game,
+and what it learns about "cats that are strong against black" carries over to
+any lineup.
+
+## 3. The environment (Python): `agent/bcenv.py`
+
+This turns the bridge's JSON into numbers for the network, and computes the reward.
+
+### What the network sees (the observation)
+
+**Lane map**: a 2D array of shape `(channels, 48)`. The battlefield, from enemy
+base to cat base, is cut into 48 slices. For each slice and each side
+(enemies, cats) we add up:
+- how many units are there
+- how healthy they are
+- how much total HP is there
+- each unit's feature vector, weighted by its health
+
+So one channel might be "how much *floating enemy* is in this slice", another
+"how much *anti-black cat DPS* is in this slice". That's 160 channels × 48 slices.
+
+**Stats** (14 numbers): money, max money, wallet level, upgrade cost, can I
+upgrade, cannon charge, cannon ready, both base HPs, battle time, unit counts.
+
+**Slots** (10 × 84): for each lineup slot, that cat's feature vector plus price,
+cooldown left, cooldown length, affordable, ready.
+
+**Mask** (13 true/false): which actions are legal right now. You can't deploy a
+cat you can't afford or that is cooling down. Illegal actions get probability 0.
+
+### Actions
+`0` wait, `1-10` deploy slot 1-10, `11` upgrade wallet, `12` fire cannon.
+The agent decides every 1/3 second of game time.
+
+### Rewards: what a real player watches
+
+Every decision gets a reward. Each part is logged separately, so you can see
+what the agent is getting better at:
+
+| Part | Reward | Why |
+|---|---|---|
+| `enemy_base` | +5 × fraction of enemy base HP destroyed | the goal |
+| `own_base` | −5 × fraction of your base HP lost | don't lose |
+| `bounty` | +0.5 × money from kills ÷ max wallet | farming: stall with a cheap meat shield, kill for money |
+| `damage_dealt` | + damage to enemies ÷ enemy base HP | hurting enemies at all, early signal |
+| `cats_lost` | −0.5 × cost of cats that died ÷ max wallet | wasting money on cats that die for nothing |
+| `money_capped` | −0.01 per step at max money, −0.002 per ready slot | income and cooldowns going to waste |
+| `cannon_idle` | −0.005 per step the cannon is full while enemies are on the field | use your cannon |
+| `win` | +10, plus up to +10 more for winning fast | the goal, and speed |
+| `loss` | −5 | |
+| timeout | −2 | stalling forever |
+
+Your Doge Dark example falls out of this: a Manic Mohawk costs little
+(small `cats_lost` if it dies) and buys time; killing the Doge Dark pays
+`bounty`, and the extra money lets you deploy more, which leads to `enemy_base`
+and `win`. The agent learns that sequence because it pays.
+
+### Training on many stages: the curriculum
+Each battle picks:
+- a **stage** from Empire of Cats ch.1-3 (incl. all three Moons), Into the Future ch.1-3, and Cats of the Cosmos ch.1-3
+- a **lineup**: yours at a random level 10-30, and 35% of the time with 1-3 cats swapped for random others
+- **treasures**: maxed or none, 50/50
+
+Stages aren't picked uniformly. The `Curriculum` class tracks a win rate per
+stage and favors stages it wins *sometimes*: that's where it learns the most.
+Stages it always wins or always loses come up less.
+
+## 4. The network (PyTorch): `agent/model.py`
+
+```
+lane map (160 × 48) --conv1 (64 filters, width 5)--> 64 × 48
+                    --conv2 (64 filters, width 5)--> 64 × 48
+                    --conv3 (32 filters, width 3)--> 32 × 48 --flatten--> 1536 --> 192
+stats (14) ----------------------------------------------------------------> 64
+                                                       concat --> "situation" g (256)
+
+each slot (84) --> 64 --> 64 = slot embedding
+slot score  = MLP([g, slot embedding]) --> 1 number per slot
+wait / wallet / cannon scores = Linear(g)
+value (how good is this situation?) = MLP(g)
+```
+
+**Why a CNN (convolutional neural network)?** A conv filter slides along the
+battlefield and looks at 5 neighboring slices at once. So a filter can learn a
+local pattern like "a lot of black-enemy HP right in front of a weak cat front
+line", and that detector works at *any* position. Stacking three conv layers
+lets later filters combine earlier ones over wider stretches of the field.
+
+**Why score slots with a shared scorer?** The same small network scores every
+slot, using that slot's cat description. So it isn't learning "slot 3 is good",
+it's learning "a cheap, high-HP, short-range cat is good when a strong enemy is
+close". That works for any lineup.
+
+About 525,000 weights in total.
+
+## 5. Learning: PPO, `agent/train.py`
+
+The loop, in plain words:
+
+1. **Play.** Run N battles in parallel for 256 steps each. At every step the
+   network outputs a probability for each legal action, and we *sample* one
+   (that randomness is how it explores). Store what it saw, what it did, the
+   probability it gave that action, the reward, and its value estimate.
+2. **Score each decision.** Compute the *advantage*: did things go better or
+   worse than the network's own value estimate expected? (Generalized Advantage
+   Estimation, `gamma=0.995` so it cares about rewards ~200 steps ahead, about a minute.)
+3. **Update.** Nudge the network so actions with positive advantage become more
+   likely, and negative ones less. PPO's trick is the **clip**: it refuses to
+   change any action's probability by more than ±20% per update, so one lucky
+   battle can't wreck what it already knows. At the same time the value head
+   learns to predict returns better, and a small entropy bonus keeps it exploring.
+4. Repeat millions of times.
+
+The log line shows the win rate over the last 300 battles, and the average of
+every reward part, so you can watch it learn to, say, waste less money.
+
+## 6. Running it
+
+```
+# once: install BCU (see README), then
+pip3 install -r requirements.txt
+scripts/setup_mac.sh ~/BCU
+source env.sh
+cd agent
+python3 train.py --envs 8 --out runs/v2              # train (Ctrl+C any time; checkpoints saved)
+python3 evaluate.py runs/v2/latest.pt --stage 000003,9,50,2 --level 20 --treasures none
+python3 export_viz.py runs/v2/latest.pt ../viz --lang ~/BCU/assets/lang   # for the visualizer
+```
+
+Stage ids: Empire of Cats is map `9` of collection `000003` (stages 0-46, plus
+the Moons: 47 = Ch.1, 49 = Ch.2, 50 = Ch.3; star 0/1/2 = Ch.1/2/3).
+Into the Future = maps 3-5, Cats of the Cosmos = maps 6-8.
+
+## 7. Playing the real game (later)
+
+`realgame/` has the Android emulator + ADB pieces (screenshots, taps, screen
+reading). To run the trained agent on your real save, the vision code has to
+rebuild the same lane map from a screenshot: which units are where, and what
+they are. That's the next big piece after the agent is good in the simulator.
+
+## Things to try once it's working
+
+- Change the reward weights in `Episode.reward` and see how its style changes
+  (e.g. make `cats_lost` bigger and it should get stingier).
+- Pin one stage with `--fixed 000003,9,50,2` to fine-tune a generalist on a hard stage.
+- Look at the visualizer's "what drove this decision" panel to see which enemies and traits it reacts to.

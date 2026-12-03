@@ -1,0 +1,39 @@
+# battlecats-rl
+
+A reinforcement learning agent that learns to play **The Battle Cats**: when to deploy which cat,
+when to upgrade the wallet, when to fire the cannon, based on what's on the battlefield.
+
+- **Simulator:** BCU (Battle Cats Ultimate)'s battle engine, run headless from Java. About 200x real time.
+- **Network:** PyTorch. A 1D CNN reads the battlefield, plus a shared scorer that rates each cat in your lineup.
+- **Learning:** PPO, written out in plain PyTorch in `agent/train.py`.
+- **Generalizes:** units are described by stats, traits and abilities, never by name. It trains on many stages and lineups.
+
+**New here? Read [docs/LEARN.md](docs/LEARN.md).** It walks through every piece.
+
+## Quick start (Mac, Apple Silicon)
+
+1. Install Java: `brew install openjdk` and link it:
+   `sudo ln -sfn $(brew --prefix)/opt/openjdk/libexec/openjdk.jdk /Library/Java/JavaVirtualMachines/openjdk.jdk`
+2. Install BCU: put [BCU-Initializer.jar](https://github.com/battlecatsultimate/bcu-assets/raw/master/jar/BCU-Initializer.jar)
+   in `~/BCU`, run `java -jar BCU-Initializer.jar`, and let it finish downloading. Then quit BCU.
+3. `pip3 install -r requirements.txt`
+4. `scripts/setup_mac.sh ~/BCU`
+5. `source env.sh && cd agent && python3 train.py --envs 8`
+
+## Layout
+
+| Path | What |
+|---|---|
+| `bridge/` | Java: runs BCU battles with no window, talks JSON over stdin/stdout |
+| `agent/bcenv.py` | Environment: observations, legal-action masks, rewards, stage curriculum |
+| `agent/model.py` | The neural network (CNN + slot scorer + value head) |
+| `agent/train.py` | PPO training loop |
+| `agent/evaluate.py` | Play a checkpoint on one stage and report results |
+| `agent/export_viz.py` | Export a checkpoint for the network visualizer |
+| `viz/` | Interactive page showing every layer and weight |
+| `realgame/` | Android emulator + ADB pieces for playing the real game later |
+
+## Fair play
+
+This trains in a fan-made simulator. Automating the real game is against PONOS's terms of
+service. If you ever connect it to the real game, use a spare account and stay away from ranked modes.

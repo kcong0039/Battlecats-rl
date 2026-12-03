@@ -1,0 +1,345 @@
+import common.CommonStatic;
+import common.battle.*;
+import common.battle.data.MaskAtk;
+import common.battle.data.MaskEnemy;
+import common.battle.data.MaskEntity;
+import common.battle.entity.*;
+import common.pack.UserProfile;
+import common.util.Data;
+import common.util.stage.*;
+import common.util.unit.*;
+
+import java.io.*;
+import java.lang.reflect.Field;
+import java.util.*;
+
+/**
+ * Headless BCU battle server, v2: generic across stages and lineups.
+ *
+ * Commands (one per line, replies are one JSON line):
+ *   reset <seed> <mapColc> <map> <stageId> <star> <treasures:max|none> <lineup>
+ *       lineup = 10 comma-separated "unitId:form:level" or "-"
+ *   step <action> <frames>     action: -1 wait, 0-9 deploy slot, 10 wallet, 11 cannon
+ *   stages <mapColc> <map>     list stage ids in a map
+ *   quit
+ *
+ * Every unit/enemy type is described by a static feature vector ("types"), sent the
+ * first time that type appears in an episode. Entities then reference it by key.
+ */
+public class Bridge2 {
+    static SBCtrl ctrl;
+    static BasisLU basis;
+    static PrintStream out;
+
+    static final CommonStatic.FakeKey NO_KEYS = new CommonStatic.FakeKey() {
+        public boolean pressed(int i, int j) { return false; }
+        public void remove(int i, int j) {}
+    };
+
+    // ---- static feature description of a unit or enemy ----
+    static final String[] PROCS = {"KB", "STOP", "SLOW", "CRIT", "WAVE", "MINIWAVE", "VOLC", "MINIVOLC", "WEAK",
+            "CURSE", "WARP", "STRONG", "LETHAL", "BREAK", "SHIELDBREAK", "SATK", "BARRIER", "DEMONSHIELD",
+            "BURROW", "REVIVE", "METALKILL", "IMUKB", "IMUSTOP", "IMUSLOW", "IMUWAVE", "IMUWEAK", "IMUVOLC",
+            "IMUWARP", "IMUCURSE", "DMGCUT", "SUMMON", "TOXIC_POISON"};
+    static final int N_TRAITS = 17, N_ABI = 22;
+    public static final List<String> FEATURE_NAMES = new ArrayList<>();
+    static {
+        Collections.addAll(FEATURE_NAMES, "hp", "dps", "range", "speed", "area", "long_distance", "omni",
+                "knockbacks", "attack_interval", "value");
+        // Same order as BCU's Data.TRAIT_* ids
+        String[] tr = {"red", "floating", "black", "metal", "angel", "alien", "zombie", "aku", "relic",
+                "traitless", "eva", "witch", "baron", "beast", "sage", "villain", "infh"};
+        for (String t : tr) FEATURE_NAMES.add("trait_" + t);
+        String[] ab = {"strong_vs", "resist", "massive", "target_only", "metal_body", "wave_block", "sniper_immune",
+                "timestop_immune", "ghost", "zombie_killer", "witch_killer", "glass", "theme_immune", "eva_killer",
+                "imu_surge_wave", "insane_resist", "insane_damage", "baron_killer", "colossus_killer", "surge_block",
+                "sage_killer", "villain_killer"};
+        for (String a : ab) FEATURE_NAMES.add("abi_" + a);
+        for (String p : PROCS) FEATURE_NAMES.add("proc_" + p.toLowerCase());
+    }
+
+    static final IdentityHashMap<Object, Integer> typeKey = new IdentityHashMap<>();
+    static final List<String> newTypes = new ArrayList<>();
+
+    static int typeOf(Entity e) {
+        Object k = e.data;
+        Integer key = typeKey.get(k);
+        if (key != null) return key;
+        key = typeKey.size();
+        typeKey.put(k, key);
+        newTypes.add("[" + key + "," + json(features(e)) + "," + typeName(e) + "]");
+        return key;
+    }
+
+    static String typeName(Entity e) {
+        Object p = e.data.getPack();
+        String id = p instanceof Form ? "u" + ((Form) p).unit.id.id + "f" + ((Form) p).fid
+                : p instanceof AbEnemy ? "e" + ((AbEnemy) p).getID().id : "?";
+        return "\"" + id + "\"";
+    }
+
+    static double[] features(Entity e) {
+        MaskEntity d = e.data;
+        double[] f = new double[FEATURE_NAMES.size()];
+        double scale = e instanceof EEnemy ? ((EEnemy) e).mula : (d.getHp() > 0 ? (double) e.maxH / d.getHp() : 1);
+        int itv = Math.max(d.getItv(), 1);
+        int i = 0;
+        f[i++] = e.maxH;
+        f[i++] = d.allAtk() * scale * 30.0 / itv;
+        f[i++] = d.getRange();
+        f[i++] = d.getSpeed();
+        f[i++] = d.isRange() ? 1 : 0;
+        boolean ld = false, omni = false;
+        try {
+            MaskAtk a = d.getAtkModel(0);
+            if (a != null) { omni = a.isOmni(); ld = !omni && (a.getShortPoint() != 0 || a.getLongPoint() != 0); }
+        } catch (Exception ignored) {}
+        f[i++] = ld ? 1 : 0;
+        f[i++] = omni ? 1 : 0;
+        f[i++] = d.getHb();
+        f[i++] = itv / 30.0;
+        f[i++] = e instanceof EEnemy && d instanceof MaskEnemy ? ((MaskEnemy) d).getDrop() / 100.0 : priceOf(e);
+        try {
+            for (Trait t : d.getTraits()) {
+                int id = t.id.id;
+                if (t.id.pack.equals(Identifier_DEF()) && id < N_TRAITS) f[10 + id] = 1;
+            }
+        } catch (Exception ignored) {}
+        int abi = d.getAbi();
+        for (int b = 0; b < N_ABI; b++) f[10 + N_TRAITS + b] = (abi >> b & 1);
+        Object proc = d.getProc();
+        for (int p = 0; p < PROCS.length; p++) {
+            try {
+                Field fl = proc.getClass().getField(PROCS[p]);
+                Object it = fl.get(proc);
+                boolean ex = (boolean) it.getClass().getMethod("exists").invoke(it);
+                f[10 + N_TRAITS + N_ABI + p] = ex ? 1 : 0;
+            } catch (Exception ignored) {}
+        }
+        return f;
+    }
+
+    static String DEF_PACK = null;
+    static String Identifier_DEF() {
+        if (DEF_PACK == null) DEF_PACK = common.pack.Identifier.DEF;
+        return DEF_PACK;
+    }
+
+    static double priceOf(Entity e) {
+        if (e instanceof EUnit) {
+            int[] idx = ((EUnit) e).index;
+            if (idx != null && ctrl.sb.elu.price[idx[0]][idx[1]] > 0) return ctrl.sb.elu.price[idx[0]][idx[1]] / 100.0;
+        }
+        return 0;
+    }
+
+    static String json(double[] f) {
+        StringBuilder s = new StringBuilder("[");
+        for (int i = 0; i < f.length; i++) {
+            if (i > 0) s.append(",");
+            double v = f[i];
+            if (v == Math.rint(v) && Math.abs(v) < 1e15) s.append((long) v); else s.append(String.format(Locale.ROOT, "%.4g", v));
+        }
+        return s.append("]").toString();
+    }
+
+    public static void main(String[] a) throws Exception {
+        out = new PrintStream(new FileOutputStream(FileDescriptor.out), true);
+        System.setOut(System.err);
+        Boot.init();
+        CommonStatic.getConfig().buttonDelay = false;
+        CommonStatic.getConfig().twoRow = true;
+        CommonStatic.getConfig().performanceModeBattle = false;
+
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        out.println("{\"ready\":true,\"features\":" + jsonStrings(FEATURE_NAMES) + "}");
+        String line;
+        while ((line = in.readLine()) != null) {
+            String[] t = line.trim().split("\\s+");
+            try {
+                switch (t[0]) {
+                    case "reset": reset(t); out.println(state(true)); break;
+                    case "step": {
+                        int act = Integer.parseInt(t[1]), frames = Integer.parseInt(t[2]);
+                        boolean ok = apply(act);
+                        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepCatDmg = 0;
+                        for (int f = 0; f < frames && result() == 0; f++) { ctrl.update(); track(); }
+                        out.println(state(ok));
+                        break;
+                    }
+                    case "stages": {
+                        StageMap sm = MapColc.get(t[1]).maps.get(Integer.parseInt(t[2]));
+                        List<String> ids = new ArrayList<>();
+                        for (Stage s : sm.list) ids.add(s.id.toString());
+                        out.println("{\"stages\":" + jsonStrings(ids) + ",\"stars\":" + Arrays.toString(sm.stars) + "}");
+                        break;
+                    }
+                    case "quit": return;
+                    default: out.println("{\"error\":\"unknown command\"}");
+                }
+            } catch (Exception ex) {
+                String msg = String.valueOf(ex).replace("\"", "'");
+                out.println("{\"error\":\"" + msg + "\"}");
+            }
+        }
+    }
+
+    static String jsonStrings(List<String> l) {
+        StringBuilder s = new StringBuilder("[");
+        for (int i = 0; i < l.size(); i++) s.append(i > 0 ? "," : "").append("\"").append(l.get(i)).append("\"");
+        return s.append("]").toString();
+    }
+
+    static void reset(String[] t) {
+        long seed = Long.parseLong(t[1]);
+        StageMap sm = MapColc.get(t[2]).maps.get(Integer.parseInt(t[3]));
+        Stage stage = null;
+        for (Stage s : sm.list) if (s.id.toString().endsWith("/" + t[4])) stage = s;
+        if (stage == null) throw new IllegalArgumentException("stage not found");
+        int star = Integer.parseInt(t[5]);
+        BasisLU b = buildLineup(t[7]).copy();
+        if (t[6].equals("none")) {
+            Treasure tr = b.t();
+            Arrays.fill(tr.trea, 0); Arrays.fill(tr.fruit, 0); Arrays.fill(tr.gods, 0);
+            tr.alien = 0; tr.star = 0;
+        }
+        basis = b;
+        typeKey.clear();
+        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepCatDmg = 0;
+        slotKeyCache.clear();
+        unitPrice.clear();
+        lastHp.clear();
+        ctrl = new SBCtrl(NO_KEYS, stage, star, b, new int[1], seed);
+    }
+
+    static BasisLU buildLineup(String spec) {
+        BasisLU b = new BasisLU(BasisSet.def());
+        LineUp lu = b.lu;
+        String[] parts = spec.split(",");
+        for (int k = 0; k < 10 && k < parts.length; k++) {
+            if (parts[k].equals("-")) continue;
+            String[] p = parts[k].split(":");
+            Unit u = UserProfile.getBCData().units.get(Integer.parseInt(p[0]));
+            Form f = u.forms[Math.min(Integer.parseInt(p[1]), u.forms.length - 1)];
+            lu.fs[k / 5][k % 5] = f;
+            lu.setLv(u, new Level(Integer.parseInt(p[2]), 0, new int[0]));
+        }
+        lu.renew();
+        return b;
+    }
+
+    static boolean apply(int act) {
+        StageBasis sb = ctrl.sb;
+        if (act < 0) return true;
+        if (act <= 9) {
+            int i = act / 5, j = act % 5;
+            if (sb.elu.price[i][j] < 0 || sb.elu.cool[i][j] > 0 || sb.money < sb.elu.price[i][j]) return false;
+            ctrl.action.add(act);
+            return true;
+        }
+        if (act == 10) {
+            if (sb.work_lv >= 8 || sb.money <= sb.upgradeCost) return false;
+            ctrl.action.add(-1);
+            return true;
+        }
+        if (act == 11) {
+            if (sb.cannon < sb.maxCannon) return false;
+            ctrl.action.add(-2);
+            return true;
+        }
+        return false;
+    }
+
+    static int result() {
+        if (ctrl.sb.ebase.health <= 0) return 1;
+        if (ctrl.sb.ubase.health <= 0) return -1;
+        return 0;
+    }
+
+    // ---- per-step event tracking for rewards ----
+    static final IdentityHashMap<Entity, Long> lastHp = new IdentityHashMap<>();
+    static final IdentityHashMap<Entity, Double> unitPrice = new IdentityHashMap<>();
+    static long stepDmg, stepCatDmg; static int stepKills; static long stepBounty; static double stepLostValue;
+
+    static void track() {
+        StageBasis sb = ctrl.sb;
+        for (Entity e : sb.le) {
+            Long last = lastHp.get(e);
+            long hp = Math.max(e.health, 0);
+            if (last == null) {
+                lastHp.put(e, hp);
+                if (e.dire == -1) unitPrice.put(e, priceOf(e));
+                continue;
+            }
+            if (e.dire == 1) {
+                if (last > hp) stepDmg += last - hp;
+                if (last > 0 && hp <= 0) {
+                    stepKills++;
+                    if (e.data instanceof MaskEnemy)
+                        stepBounty += (long) (((MaskEnemy) e.data).getDrop() * sb.b.t().getDropMulti() / 100.0);
+                }
+            } else {
+                if (last > hp) stepCatDmg += last - hp;
+                if (last > 0 && hp <= 0) stepLostValue += unitPrice.getOrDefault(e, 0.0);
+            }
+            lastHp.put(e, hp);
+        }
+        lastHp.keySet().removeIf(e -> !sb.le.contains(e));
+        unitPrice.keySet().removeIf(e -> !sb.le.contains(e));
+    }
+
+    static String state(boolean acted) {
+        StageBasis sb = ctrl.sb;
+        StringBuilder s = new StringBuilder("{");
+        StringBuilder ents = new StringBuilder("[");
+        boolean first = true;
+        for (Entity e : sb.le) {
+            if (e.health <= 0) continue;
+            int k = typeOf(e);
+            if (!first) ents.append(",");
+            first = false;
+            ents.append("[").append(e.dire).append(",").append(k).append(",").append(Math.round(e.pos))
+                .append(",").append(e.health).append(",").append(e.maxH).append("]");
+        }
+        ents.append("]");
+        // slot unit types: make sure every lineup form has a type entry (via a probe entity-less description)
+        s.append("\"acted\":").append(acted)
+         .append(",\"dmg\":").append(stepDmg).append(",\"catDmg\":").append(stepCatDmg)
+         .append(",\"kills\":").append(stepKills).append(",\"bounty\":").append(stepBounty)
+         .append(",\"lost\":").append(Math.round(stepLostValue))
+         .append(",\"time\":").append(sb.time)
+         .append(",\"result\":").append(result())
+         .append(",\"money\":").append(sb.money / 100)
+         .append(",\"maxMoney\":").append(sb.maxMoney / 100)
+         .append(",\"workLv\":").append(sb.work_lv)
+         .append(",\"upgradeCost\":").append(sb.upgradeCost / 100)
+         .append(",\"cannon\":").append(sb.cannon).append(",\"maxCannon\":").append(sb.maxCannon)
+         .append(",\"ebase\":[").append(sb.ebase.health).append(",").append(sb.ebase.maxH).append(",").append(sb.ebase.pos).append("]")
+         .append(",\"ubase\":[").append(sb.ubase.health).append(",").append(sb.ubase.maxH).append(",").append(sb.ubase.pos).append("]")
+         .append(",\"slots\":[");
+        for (int k = 0; k < 10; k++) {
+            int i = k / 5, j = k % 5;
+            if (k > 0) s.append(",");
+            s.append("[").append(sb.elu.price[i][j] < 0 ? -1 : sb.elu.price[i][j] / 100).append(",")
+             .append(sb.elu.cool[i][j]).append(",").append(sb.elu.maxC[i][j]).append(",").append(slotType(i, j)).append("]");
+        }
+        s.append("],\"ents\":").append(ents);
+        s.append(",\"types\":[").append(String.join(",", newTypes)).append("]");
+        newTypes.clear();
+        return s.append("}").toString();
+    }
+
+    /** Type key for a lineup slot, built from a temporary entity of that form (not added to battle). */
+    static final IdentityHashMap<Object, Integer> slotKeyCache = new IdentityHashMap<>();
+    static int slotType(int i, int j) {
+        EForm f = basis.lu.efs[i][j];
+        if (f == null || ctrl.sb.elu.price[i][j] < 0) return -1;
+        Integer c = slotKeyCache.get(f);
+        if (c != null) return c;
+        EUnit probe = f.getEntity(ctrl.sb, new int[]{i, j}, false, false);
+        Integer existing = typeKey.get(probe.data);
+        int k = existing != null ? existing : typeOf(probe);
+        slotKeyCache.put(f, k);
+        return k;
+    }
+}

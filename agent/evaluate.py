@@ -1,0 +1,45 @@
+"""Play a checkpoint greedily on one scenario and report wins, time and reward breakdown.
+
+Usage: python3 evaluate.py runs/v2/latest.pt [--stage 000003,9,50,2] [--level 20] [--treasures none] [--n 20]
+"""
+import argparse
+import os
+
+import numpy as np
+import torch
+
+from bcenv import BINS, N_STATS, SLOT_EXTRA, USER_LINEUP, VecBattle
+from model import BattleNet
+
+ap = argparse.ArgumentParser()
+ap.add_argument("ckpt")
+ap.add_argument("--stage", default="000003,9,50,2")
+ap.add_argument("--level", type=int, default=20)
+ap.add_argument("--treasures", default="none")
+ap.add_argument("--n", type=int, default=20)
+ap.add_argument("--envs", type=int, default=4)
+a = ap.parse_args()
+
+mc, m, st, star = a.stage.split(",")
+fixed = ((mc, int(m), int(st), int(star)), [u + f":{a.level}" for u in USER_LINEUP], a.treasures)
+env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=fixed)
+F = len(env.names)
+net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net.load_state_dict(torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
+done_eps = []
+obs, mask = env.observe()
+while len(done_eps) < a.n:
+    with torch.no_grad():
+        logits, _ = net(*(torch.as_tensor(obs[k]) for k in ("lane", "stats", "slots")))
+        act = logits.masked_fill(~torch.as_tensor(mask), -1e9).argmax(1)
+    _, _, infos = env.step(act.numpy())
+    done_eps += [i for i in infos if i]
+    obs, mask = env.observe()
+env.close()
+res = np.array([e["result"] for e in done_eps])
+wins = [e["seconds"] for e in done_eps if e["result"] == 1]
+print(f"{a.stage} lv{a.level} treasures={a.treasures}: won {np.sum(res == 1)}/{len(res)}"
+      + (f", average win time {np.mean(wins):.0f}s" if wins else "")
+      + f", enemy base left on average {np.mean([e['enemy_base_left'] for e in done_eps]):.2f}")
+for k in done_eps[0]["parts"]:
+    print(f"  {k:>14}: {np.mean([e['parts'][k] for e in done_eps]):+.2f}")
