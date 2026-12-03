@@ -28,6 +28,7 @@ import java.util.*;
  */
 public class Bridge2 {
     static SBCtrl ctrl;
+    static Render render;   // non-null while recording frames ("record <dir> <w> <h> <every>")
     static BasisLU basis;
     static PrintStream out;
 
@@ -158,12 +159,15 @@ public class Bridge2 {
             String[] t = line.trim().split("\\s+");
             try {
                 switch (t[0]) {
-                    case "reset": reset(t); out.println(state(true)); break;
+                    case "reset": render = null; reset(t); out.println(state(true)); break;
+                    case "record": render = new Render(ctrl, t[1], Integer.parseInt(t[2]), Integer.parseInt(t[3]), Integer.parseInt(t[4]));
+                        render.frame(); out.println("{\"ok\":1}"); break;
+                    case "caption": if (render != null) render.caption = line.length() > 8 ? line.substring(8) : ""; out.println("{\"ok\":1}"); break;
                     case "step": {
                         int act = Integer.parseInt(t[1]), frames = Integer.parseInt(t[2]);
                         boolean ok = apply(act);
                         stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepCatDmg = 0;
-                        for (int f = 0; f < frames && result() == 0; f++) { ctrl.update(); track(); }
+                        for (int f = 0; f < frames && result() == 0; f++) { ctrl.update(); track(); if (render != null) render.frame(); }
                         out.println(state(ok));
                         break;
                     }

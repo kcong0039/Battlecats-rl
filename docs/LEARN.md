@@ -192,6 +192,32 @@ Stage ids: Empire of Cats is map `9` of collection `000003` (stages 0-46, plus
 the Moons: 47 = Ch.1, 49 = Ch.2, 50 = Ch.3; star 0/1/2 = Ch.1/2/3).
 Into the Future = maps 3-5, Cats of the Cosmos = maps 6-8.
 
+## 6b. Watching it play
+
+`agent/record.py` replays a battle with the trained agent and draws every frame with BCU's own battle
+painter (the same art and UI as the BCU window, via `bridge/Render.java`), then joins them into an MP4
+with ffmpeg. The caption shows each decision, the network's value estimate, and the next base-HP trigger.
+
+```
+python3 record.py runs/main/latest.pt --stage 000003,5,47,0 --level 30 --treasures 1 --lineup built \
+    --lang ~/Documents/BCU/assets/lang --out videos/itf_moon3.mp4
+```
+
+## 6c. Bosses that wait for base damage
+
+Some stages hold back a boss or a big army until the enemy base drops below some % of its HP (ItF Moon
+Ch.3: a boss and a 1000%-strength army at 75%). The bridge sends these pending triggers every step, and the
+network gets 6 extra stats: how far the base is from the next trigger, whether it's a boss, its total HP and
+DPS, how many triggers are left, and a **readiness** score (money, worker level, cannon charge, cats off
+cooldown, each 0-1, averaged).
+
+Two rewards teach it to stall and build up first:
+- `boss_prepared`: when the base crosses a trigger, `3 × (readiness − 0.5)` for a boss (1× for a normal
+  wave). Crossing with a full wallet and everything ready pays; poking the base while broke costs.
+- `wallet_build`: +0.05 per worker level bought while a trigger is still pending.
+
+Train with `--focus itfmoons` to spend 60% of battles on ItF Moon Ch.1-3.
+
 ## 7. Playing the real game (later)
 
 `realgame/` has the Android emulator + ADB pieces (screenshots, taps, screen
