@@ -255,8 +255,18 @@ def treasures_for(stage, rng):
     else:                                                # Stories of Legend, events, other: EoC+ItF done, some CotC
         Ip, Cp = 3, rng.uniform(0, 3)
         E, I, C = 3 * q(), 3 * q(), Cp * q()
-    A, S = 600 * Ip / 3, 1500 * Cp / 3
+    A = 600 * Ip / 3
+    if mc == "000003" and m in (6, 7, 8):
+        # exact CotC crystal drops: each chapter has 5 anti-Starred-Alien treasure groups on stages 1-5, 10-14,
+        # 19-23, 28-32, 37-41 (1-based). A superior treasure takes 20% off (100% per full group, starred aliens
+        # start at 1600%). Every crystal from earlier chapters plus those on stages before this one.
+        S = 500 * (m - 6) + 20 * sum(1 for i in COTC_CRYSTAL_STAGES if i < st)
+    else:
+        S = 1500 * Cp / 3
     return f"p:{E:.3f}:{I:.3f}:{C:.3f}:{A:.0f}:{S:.0f}"
+
+
+COTC_CRYSTAL_STAGES = [i for a in (0, 9, 18, 27, 36) for i in range(a, a + 5)]   # 0-based stage ids
 
 
 # k4f's ItF Moon comp: Mohawk, Eraser, Catellite, Neo Psychocat, Can Can, Catyphoon, Courier, Marinmizu,
