@@ -1,0 +1,22 @@
+#!/bin/bash
+# Share the latest checkpoint through the `checkpoints` branch on GitHub (only the newest one is kept).
+#   scripts/push_checkpoint.sh [run dir, default agent/runs/main]
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+RUN="${1:-$ROOT/agent/runs/main}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+URL="$(git -C "$ROOT" remote get-url origin)"
+cd "$TMP"
+git init -q -b checkpoints
+cp "$RUN/latest.pt" latest.pt
+[ -f "$RUN/log.jsonl" ] && cp "$RUN/log.jsonl" log.jsonl
+python3 - <<'PY' > INFO.txt
+import torch, datetime
+ck = torch.load("latest.pt", weights_only=False, map_location="cpu")
+print(f"step {ck['step']}  saved {datetime.datetime.now().isoformat(timespec='minutes')}")
+PY
+git add -A
+git -c user.name="checkpoint" -c user.email="checkpoint@localhost" commit -qm "checkpoint: $(cat INFO.txt)"
+git push -q -f "$URL" checkpoints
+echo "pushed: $(cat INFO.txt)"

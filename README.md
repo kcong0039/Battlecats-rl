@@ -43,3 +43,10 @@ built per stage from every cat in the game (`agent/lineups.py`). EoC Ch.1 uses l
 
 This trains in a fan-made simulator. Automating the real game is against PONOS's terms of
 service. If you ever connect it to the real game, use a spare account and stay away from ranked modes.
+
+
+## Moving a checkpoint between machines
+
+Only one machine should train at a time (two separately trained copies can't be merged).
+- `scripts/push_checkpoint.sh` uploads `agent/runs/main/latest.pt` (+ `log.jsonl`) to the `checkpoints` branch.
+- `scripts/pull_checkpoint.sh` downloads it into `agent/runs/main/` so `train_forever.sh` resumes from it.
