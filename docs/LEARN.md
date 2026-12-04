@@ -236,7 +236,7 @@ Two rewards teach it to stall and build up first:
   wave). Crossing with a full wallet and everything ready pays; poking the base while broke costs.
 - `wallet_build`: +0.05 per worker level bought while a trigger is still pending.
 
-Train with `--focus itfmoons` to spend 60% of battles on ItF Moon Ch.1-3.
+Train with `--focus itfmoons` to spend 60% of battles on ItF Moon Ch.1-3, or `--focus cotcmoons` for the CotC Ch.1-3 Moons plus the last 9 stages of each CotC chapter as stepping stones.
 
 ## 7. Playing the real game (later)
 

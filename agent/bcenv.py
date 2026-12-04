@@ -218,6 +218,9 @@ EOC_MAPS = {9, 0, 1, 2}     # Empire of Cats and its zombie outbreaks
 # a boss (and on ch.2/3 a big army) is held back until the enemy base drops below 70-75%.
 FOCUS = {
     "itfmoons": [("000003", 3, 47, 0), ("000003", 4, 47, 0), ("000003", 5, 47, 0)],
+    # CotC Moons (Cat God, warping Shibalien Elites / Star Pengs, starred aliens) plus the last stages of each CotC
+    # chapter as stepping stones, since the agent can't scratch the Moons yet
+    "cotcmoons": [("000003", m, st, 0) for m in (6, 7, 8) for st in range(38, 48)],
 }
 
 
