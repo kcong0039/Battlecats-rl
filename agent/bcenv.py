@@ -33,7 +33,7 @@ def norm_type_features(raw, names):
     out[idx["value"]] = math.log1p(f[idx["value"]]) / 9
     return np.clip(out, 0, 3)
 
-N_STATS = 20   # 14 battle stats + 6 about upcoming base-HP triggers (bosses)
+N_STATS = 22   # 14 battle stats + 6 about upcoming base-HP triggers (bosses) + 2 about stage restrictions
 SLOT_EXTRA = 11   # price, cost, cooldown x2, affordable, ready, empty + 4 meat-shield cover features
 
 
@@ -89,6 +89,8 @@ class Episode:
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
                    "cannon_idle", "boss_prepared", "wallet_build", "win", "loss"]
 
+    lim = {}                                  # stage restrictions (set by VecBattle)
+
     def __init__(self, scenario, feature_names):
         self.sc = scenario
         self.names = feature_names
@@ -127,6 +129,9 @@ class Episode:
             math.log1p(s["ebase"][1]) / 16, s["time"] / (MAX_SECONDS * 30),
             len([e for e in s["ents"] if e[0] == 1]) / 20, len([e for e in s["ents"] if e[0] == -1]) / 20,
             *trigger_stats(s),
+            # stage restrictions the deploys must respect: max cats on the field (and are we at it), one row only
+            self.lim.get("num", 0) / 20,
+            float(self.lim.get("num", 0) > 0 and len([e for e in s["ents"] if e[0] == -1]) >= self.lim["num"]),
         ], np.float32)
         slots = np.zeros((10, F + SLOT_EXTRA), np.float32)
         for k, (price, cool, maxc, key) in enumerate(s["slots"]):
@@ -394,14 +399,21 @@ class VecBattle:
         for i in range(n):
             self._reset(i)
 
-    def _stage_traits(self, b, stage):
-        key = stage[:3]
+    def _stage_info(self, b, stage):
+        key = tuple(stage)
         if key not in self.traits_cache:
-            mc, m, st, _ = stage
-            b.send(f"stageinfo {mc} {m} {st}")
+            mc, m, st, star = stage
+            b.send(f"stageinfo {mc} {m} {st} {star}")
             r = b.recv()
-            self.traits_cache[key] = r.get("traits", [0] * 17)
+            self.traits_cache[key] = (r.get("traits", [0] * 17), r.get("lim", {}))
         return self.traits_cache[key]
+
+    def _stage_traits(self, b, stage):
+        return self._stage_info(b, stage)[0]
+
+    def _stage_lim(self, b, stage):
+        """The stage's restrictions (rarity, cost range, one row only, max cats on field, allowed cats)."""
+        return self._stage_info(b, stage)[1]
 
     def _scenario(self, b):
         if self.fixed:
@@ -422,7 +434,8 @@ class VecBattle:
             lineup = [u + f":{lv}" for u in USER_LINEUP]          # your EoC team
         else:
             owned = self._owned(self.rng, self.unitmeta, self._tier(stage))   # only cats a player could have by now
-            lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv, owned)
+            lineup = self._build_lineup(self.rng, self.catalogs[lv], self._stage_traits(b, stage), lv, owned,
+                                        lim=self._stage_lim(b, stage))
         treasures = treasures_for(stage, self.rng)          # only treasures earned before this stage
         return (stage, lineup, treasures)
 
@@ -445,6 +458,7 @@ class VecBattle:
                 continue
             if "error" not in s and s["ebase"][1] > 0:
                 ep = Episode(sc, self.names)
+                ep.lim = self._stage_lim(self.bridges[i], sc[0])
                 ep.absorb(s)
                 self.eps[i] = ep
                 return

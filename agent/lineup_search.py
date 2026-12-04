@@ -39,9 +39,10 @@ rng = np.random.default_rng(a.box_seed)
 tmp = VecBattle(1, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=7, fixed=(stage, ["0:1:30"], tre), cache_dir=cache)
 catalog, meta = tmp.catalogs[lv], tmp.unitmeta
 traits = tmp._stage_traits(tmp.bridges[0], stage)
+lim = tmp._stage_lim(tmp.bridges[0], stage)
 tmp.close()
 owned = L.owned_units(rng, meta, L.tier_for(stage))
-box = catalog.restrict(owned)
+box = catalog.restrict(owned).allowed(lim)     # only cats the stage's restrictions allow
 print(f"stage {stage} lv{lv} treasures {tre}: box has {len(box.cats)} cats", flush=True)
 
 names = {}
@@ -76,7 +77,7 @@ def mutate(lu):
     return sorted(lu, key=lambda x: price.get(tuple(map(int, x.split(":")[:2])), 0))
 
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=11,
-                fixed=(stage, L.build_lineup(rng, catalog, traits, lv, owned), tre), cache_dir=cache)
+                fixed=(stage, L.build_lineup(rng, catalog, traits, lv, owned, lim=lim), tre), cache_dir=cache)
 F = len(env.names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
 load_grown(net, torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
@@ -101,7 +102,7 @@ def evaluate(lu):
     return win + 0.3 * dmg + 0.1 * surv, win, dmg   # survival time breaks ties between losing lineups
 
 seen = {}
-popl = [L.build_lineup(rng, catalog, traits, lv, owned) for _ in range(a.pop)]
+popl = [L.build_lineup(rng, catalog, traits, lv, owned, lim=lim) for _ in range(a.pop)]
 if a.seed_lineup:   # e.g. a comp you already trust, to see if the search can beat it
     popl[-1] = [u + f":{lv}" for u in a.seed_lineup.split(",")]
 for g in range(a.gens):

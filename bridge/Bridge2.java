@@ -180,7 +180,7 @@ public class Bridge2 {
                     }
                     case "unitmeta": unitMeta(); break;
                     case "catalog": catalog(Integer.parseInt(t[1])); break;
-                    case "stageinfo": stageInfo(t[1], Integer.parseInt(t[2]), t[3]); break;
+                    case "stageinfo": stageInfo(t[1], Integer.parseInt(t[2]), t[3], t.length > 4 ? Integer.parseInt(t[4]) : 0); break;
                     case "maps": {
                         MapColc mcc = MapColc.get(t[1]);
                         StringBuilder sb2 = new StringBuilder("{\"maps\":[");
@@ -322,7 +322,7 @@ public class Bridge2 {
     }
 
     /** Traits and counts of enemies scripted in a stage. */
-    static void stageInfo(String mc, int map, String sid) {
+    static void stageInfo(String mc, int map, String sid, int star) {
         StageMap sm = MapColc.get(mc).maps.get(map);
         Stage stage = null;
         for (Stage st : sm.list) if (st.id.toString().endsWith("/" + sid)) stage = st;
@@ -336,8 +336,25 @@ public class Bridge2 {
             es.add("\"e" + en.id.id + "\"");
             try { for (Trait tr : en.de.getTraits()) if (tr.id.id < N_TRAITS) traits[tr.id.id]++; } catch (Exception ignored) {}
         }
+        // restrictions (CotC etc.): rarity mask, max cats on field, one row only, cost range, allowed/banned cat group,
+        // and stage limits (max money, global cooldown/cost, max spawns)
+        Limit lim = stage.getLim(star);
+        StringBuilder ls = new StringBuilder("{\"rare\":" + lim.rare + ",\"num\":" + lim.num + ",\"line\":" + lim.line
+            + ",\"min\":" + lim.min + ",\"max\":" + lim.max + ",\"pmul\":" + (1 + stage.getCont().price * 0.5));
+        if (lim.group != null) {
+            List<String> gu = new ArrayList<>();
+            for (common.util.unit.Unit u : lim.group.set) gu.add(String.valueOf(u.id.id));
+            ls.append(",\"gtype\":").append(lim.group.type).append(",\"gunits\":[").append(String.join(",", gu)).append("]");
+        }
+        if (lim.stageLimit != null) {
+            common.util.stage.StageLimit sl = lim.stageLimit;
+            ls.append(",\"maxMoney\":").append(sl.maxMoney).append(",\"globalCooldown\":").append(sl.globalCooldown)
+              .append(",\"globalCost\":").append(sl.globalCost).append(",\"maxSpawn\":").append(sl.maxUnitSpawn)
+              .append(",\"rarityDeploy\":").append(Arrays.toString(sl.rarityDeployLimit));
+        }
+        ls.append("}");
         out.println("{\"traits\":" + Arrays.toString(traits) + ",\"enemies\":[" + String.join(",", es) + "],\"len\":" + stage.len
-            + ",\"basehp\":" + stage.health + ",\"stars\":" + Arrays.toString(sm.stars) + "}");
+            + ",\"basehp\":" + stage.health + ",\"stars\":" + Arrays.toString(sm.stars) + ",\"lim\":" + ls + "}");
     }
 
     static boolean apply(int act) {

@@ -38,7 +38,8 @@ if a.lineup not in ("yours", "built"):     # a named comp (e.g. "itfmoons") or "
         env._reset(i)
 elif a.lineup == "built":     # same lineup builder training uses, for this stage's enemy traits
     built = env._build_lineup(np.random.default_rng(1), env.catalogs[a.level], env._stage_traits(env.bridges[0], stage), a.level,
-                              env._owned(np.random.default_rng(1), env.unitmeta, env._tier(stage)))
+                              env._owned(np.random.default_rng(1), env.unitmeta, env._tier(stage)),
+                              lim=env._stage_lim(env.bridges[0], stage))
     print("lineup:", ",".join(built))
     env.fixed = (stage, built, a.treasures)
     for i in range(len(env.bridges)):

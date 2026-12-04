@@ -55,6 +55,19 @@ class Catalog:
     def restrict(self, owned):
         return Catalog(self.units, self.names, owned)
 
+    def allowed(self, lim):
+        """Only cats the stage's restrictions allow (rarity, cost range, allowed/banned cat group)."""
+        if not lim:
+            return self
+        out = Catalog(self.units, self.names, {})
+        rare, lo, hi = lim.get("rare", 0), lim.get("min", 0), lim.get("max", 0)
+        cost = lambda c: c[4] / 1.5 * lim.get("pmul", 1.5)     # catalog prices are base x1.5; the stage's own multiplier
+        group, gtype = set(lim.get("gunits", [])), lim.get("gtype")
+        out.cats = [c for c in self.cats
+                    if (not rare or (rare >> c[2]) & 1) and (not lo or cost(c) >= lo) and (not hi or cost(c) <= hi)
+                    and (gtype is None or (gtype != 0 or c[0] in group) and (gtype != 2 or c[0] not in group))]
+        return out
+
     def f(self, cat, name):
         return cat[3][self.ix[name]]
 
@@ -194,19 +207,24 @@ def pick(rng, ranked, taken, k=1, top=6):
     return chosen
 
 
-def build_lineup(rng, catalog, stage_traits, level, owned=None):
+def build_lineup(rng, catalog, stage_traits, level, owned=None, lim=None):
+    """lim: the stage's restrictions (bridge `stageinfo`): only allowed cats are picked, and a one-row stage
+    ("line") gets a 5-cat team with every role still covered."""
     if owned is not None:
         catalog = catalog.restrict(owned)
+    catalog = catalog.allowed(lim)
+    size = 5 if lim and lim.get("line") else 10
+    small = size == 5
     taken, team = set(), []
     team += pick(rng, catalog.meat_shields(), taken, 2, top=8)
     ranked_traits = [i for i in np.argsort(-np.array(stage_traits)) if stage_traits[i] > 0 and TRAITS[i] != "traitless"]
-    for i in ranked_traits[:3]:
-        team += pick(rng, catalog.counters(TRAITS[i]), taken, 2 if i == ranked_traits[0] else 1)
+    for i in ranked_traits[:1 if small else 3]:
+        team += pick(rng, catalog.counters(TRAITS[i]), taken, 1 if small else (2 if i == ranked_traits[0] else 1))
     team += pick(rng, catalog.long_range(), taken, 1)
     rerank = lambda ranked: sorted(((sc * catalog.trait_match(c, stage_traits), c) for sc, c in ranked), key=lambda x: -x[0])
-    team += pick(rng, rerank(catalog.heavy_hitters()), taken, 2, top=10)
-    team += pick(rng, rerank(catalog.generalists()), taken, 10 - len(team), top=25)
-    team = team[:10]
+    team += pick(rng, rerank(catalog.heavy_hitters()), taken, 1 if small else 2, top=10)
+    team += pick(rng, rerank(catalog.generalists()), taken, size - len(team), top=25)
+    team = team[:size]
     team.sort(key=lambda c: c[4])          # cheapest first, like most players arrange
     return [f"{c[0]}:{c[1]}:{level}" for c in team]
 

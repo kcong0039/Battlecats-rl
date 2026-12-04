@@ -50,7 +50,8 @@ if a.lineup not in ("yours", "built"):     # a named comp (e.g. "itfmoons") or "
 elif a.lineup == "built":
     built = env._build_lineup(np.random.default_rng(a.seed), env.catalogs[a.level],
                               env._stage_traits(env.bridges[0], stage), a.level,
-                              env._owned(np.random.default_rng(a.seed), env.unitmeta, env._tier(stage)))
+                              env._owned(np.random.default_rng(a.seed), env.unitmeta, env._tier(stage)),
+                              lim=env._stage_lim(env.bridges[0], stage))
     env.fixed = (stage, built, a.treasures)
     env._reset(0)
 F = len(env.names)
