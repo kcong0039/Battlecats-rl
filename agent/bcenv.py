@@ -218,9 +218,9 @@ EOC_MAPS = {9, 0, 1, 2}     # Empire of Cats and its zombie outbreaks
 # a boss (and on ch.2/3 a big army) is held back until the enemy base drops below 70-75%.
 FOCUS = {
     "itfmoons": [("000003", 3, 47, 0), ("000003", 4, 47, 0), ("000003", 5, 47, 0)],
-    # CotC Moons (Cat God, warping Shibalien Elites / Star Pengs, starred aliens) plus the last stages of each CotC
-    # chapter as stepping stones, since the agent can't scratch the Moons yet
-    "cotcmoons": [("000003", m, st, 0) for m in (6, 7, 8) for st in range(38, 48)],
+    # CotC Moons (Cat God, warping Shibalien Elites / Star Pengs, starred aliens). The agent can't scratch them yet,
+    # so this group is a ladder: every CotC stage in story order, and training climbs it (see FOCUS_LADDERS)
+    "cotcmoons": [("000003", m, st, 0) for m in (6, 7, 8) for st in range(48)],
 }
 
 
@@ -262,6 +262,25 @@ def treasures_for(stage, rng):
 # k4f's ItF Moon comp: Mohawk, Eraser, Catellite, Neo Psychocat, Can Can, Catyphoon, Courier, Marinmizu,
 # Bazibastra, Bahamut (Crazed form), all lv30. Used for ~30% of focus battles (and as the fixed test lineup);
 # the rest use built lineups so the agent doesn't overfit to one team.
+# Ladder groups: battles go to the "frontier", the first stages in story order the agent doesn't yet win
+# reliably (curriculum win rate p < 0.6 or fewer than 5 tries), plus the next few. 15% go to the group's goal
+# stages (the Moons) so the agent keeps seeing them.
+FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6}}
+
+
+def ladder_pick(group, cur, rng):
+    lad = FOCUS_LADDERS[group]
+    if rng.random() < 0.15:
+        return lad["goals"][rng.integers(len(lad["goals"]))]
+    stages = FOCUS[group]
+    ok = [f in cur.index and cur.p[cur.index[f]] >= 0.6 and cur.n[cur.index[f]] >= 5 for f in stages]
+    front = next((i for i, o in enumerate(ok) if not o), len(stages) - 1)
+    todo = [i for i in range(front, len(stages)) if not ok[i]][:lad["window"]]   # unbeaten stages ahead
+    done = [i for i in range(front) if rng.random() < 0.1][:2]                     # a little review
+    pick = todo + done
+    return stages[pick[rng.integers(len(pick))]]
+
+
 FOCUS_LINEUPS = {
     "itfmoons": ["0:2", "1:2", "376:2", "197:1", "32:2", "267:2", "658:2", "360:1", "359:2", "25:1"],
 }
@@ -340,6 +359,7 @@ class VecBattle:
         self.names = self.bridges[0].feature_names
         self.fixed = fixed
         self.focus, self.focus_frac = (FOCUS[focus] if focus else None), focus_frac
+        self.focus_name = focus
         self.focus_lineup = FOCUS_LINEUPS.get(focus) if focus else None
         # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
         b0 = Bridge(cp, home, heap="6g")
@@ -367,8 +387,11 @@ class VecBattle:
             return self.fixed
         if self.focus and self.rng.random() < self.focus_frac:
             # harder focus stages come up more often (curriculum win rate p)
-            w = np.array([1.1 - self.cur.p[self.cur.index[f]] if f in self.cur.index else 0.6 for f in self.focus])
-            stage = self.focus[self.rng.choice(len(self.focus), p=w / w.sum())]
+            if self.focus_name in FOCUS_LADDERS:
+                stage = ladder_pick(self.focus_name, self.cur, self.rng)
+            else:
+                w = np.array([1.1 - self.cur.p[self.cur.index[f]] if f in self.cur.index else 0.6 for f in self.focus])
+                stage = self.focus[self.rng.choice(len(self.focus), p=w / w.sum())]
             if self.focus_lineup and self.rng.random() < 0.3:
                 return (stage, [u + f":{level_for(stage)}" for u in self.focus_lineup], treasures_for(stage, self.rng))
         else:
