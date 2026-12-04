@@ -86,7 +86,7 @@ def trigger_stats(s):
 
 class Episode:
     """State + reward bookkeeping for one battle."""
-    REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "money_capped",
+    REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
                    "cannon_idle", "boss_prepared", "wallet_build", "win", "loss"]
 
     def __init__(self, scenario, feature_names):
@@ -179,6 +179,8 @@ class Episode:
         r["bounty"] = 0.5 * s["bounty"] / max(s["maxMoney"], 1000)  # money earned from kills
         r["damage_dealt"] = 0.3 * s["dmg"] / max(s["ebase"][1], 1)  # hurting enemies at all (small: don't farm)
         r["cats_lost"] = -0.5 * s["lost"] / max(s["maxMoney"], 1000)  # money thrown away on dying cats (>=200c only)
+        # k4f: a tiny cost for cheap cats (meat shields, <200c) dying, so it doesn't over-shield and drain the wallet
+        r["shield_lost"] = -0.15 * s.get("lost_cheap", 0) / 1000
         capped = s["maxMoney"] > 0 and s["money"] >= 0.98 * s["maxMoney"]
         ready = sum(1 for p, c, _, _ in s["slots"] if p >= 0 and c == 0)
         r["money_capped"] = -(0.01 + 0.002 * ready) if capped else 0.0   # wasted income + idle cooldowns

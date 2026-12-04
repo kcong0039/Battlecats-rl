@@ -166,7 +166,7 @@ public class Bridge2 {
                     case "step": {
                         int act = Integer.parseInt(t[1]), frames = Integer.parseInt(t[2]);
                         boolean ok = apply(act);
-                        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepCatDmg = 0;
+                        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepLostCheap = 0; stepCatDmg = 0;
                         for (int f = 0; f < frames && result() == 0; f++) { ctrl.update(); track(); if (render != null) render.frame(); }
                         out.println(state(ok));
                         break;
@@ -243,7 +243,7 @@ public class Bridge2 {
         }
         basis = b;
         typeKey.clear();
-        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepCatDmg = 0;
+        stepDmg = 0; stepKills = 0; stepBounty = 0; stepLostValue = 0; stepLostCheap = 0; stepCatDmg = 0;
         slotKeyCache.clear();
         unitPrice.clear();
         lastHp.clear();
@@ -371,7 +371,7 @@ public class Bridge2 {
     // ---- per-step event tracking for rewards ----
     static final IdentityHashMap<Entity, Long> lastHp = new IdentityHashMap<>();
     static final IdentityHashMap<Entity, Double> unitPrice = new IdentityHashMap<>();
-    static long stepDmg, stepCatDmg; static int stepKills; static long stepBounty; static double stepLostValue;
+    static long stepDmg, stepCatDmg; static int stepKills; static long stepBounty; static double stepLostValue, stepLostCheap;
 
     static void track() {
         StageBasis sb = ctrl.sb;
@@ -393,7 +393,7 @@ public class Bridge2 {
             } else {
                 if (last > hp) stepCatDmg += last - hp;
                 // value of cats that died; cheap fodder (< 200c) is meant to die, so it doesn't count
-                if (last > 0 && hp <= 0) { double pr = unitPrice.getOrDefault(e, 0.0); if (pr >= 200) stepLostValue += pr; }
+                if (last > 0 && hp <= 0) { double pr = unitPrice.getOrDefault(e, 0.0); if (pr >= 200) stepLostValue += pr; else stepLostCheap += pr; }
             }
             lastHp.put(e, hp);
         }
@@ -420,6 +420,7 @@ public class Bridge2 {
          .append(",\"dmg\":").append(stepDmg).append(",\"catDmg\":").append(stepCatDmg)
          .append(",\"kills\":").append(stepKills).append(",\"bounty\":").append(stepBounty)
          .append(",\"lost\":").append(Math.round(stepLostValue))
+         .append(",\"lost_cheap\":").append(Math.round(stepLostCheap))
          .append(",\"time\":").append(sb.time)
          .append(",\"result\":").append(result())
          .append(",\"money\":").append(sb.money / 100)

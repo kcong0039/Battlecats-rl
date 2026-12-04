@@ -105,6 +105,7 @@ what the agent is getting better at:
 | `bounty` | +0.5 × money from kills ÷ max wallet | farming: stall with a cheap meat shield, kill for money |
 | `damage_dealt` | +0.3 × damage to enemies ÷ enemy base HP | hurting enemies at all, early signal (small, so it doesn't farm) |
 | `cats_lost` | −0.5 × cost of cats that died ÷ max wallet (cats ≥200¢ only) | wasting money on cats that die for nothing; fodder is meant to die |
+| `shield_lost` | −0.15 × cost of cheap cats (<200¢) that died ÷ 1000 | a tiny cost per meat shield, so it shields but does not over-shield and drain the wallet |
 | `money_capped` | −0.01 per step at max money, −0.002 per ready slot | income and cooldowns going to waste |
 | `cannon_idle` | −0.005 per step the cannon is full while enemies are on the field | use your cannon |
 | `wallet_build` | +0.1 per worker level (+0.15 before a boss trigger) | income and wallet size win long battles |
