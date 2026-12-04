@@ -108,7 +108,8 @@ class Catalog:
 
 # ---------------------------------------------------------------- what a player would own
 # A player challenging a stage only has the cats their progress allows. Tiers:
-#   0 EoC ch.1   1 EoC ch.2-3   2 ItF (and zombie outbreaks)   3 CotC, Stories of Legend, events   4 Uncanny Legends
+#   0 EoC ch.1   1 EoC ch.2-3   2 ItF (and zombie outbreaks)   3 CotC, Stories of Legend, events, Uncanny Legends
+#   4 Zero Legends (after UL)
 # Where each cat comes from is read from the game's data (bridge `unitmeta`): unlock type, source code and how many
 # gacha banners carry it. Collab and limited-time cats (in only a few banners, or no permanent source) are never owned.
 def tier_for(stage):
@@ -120,9 +121,9 @@ def tier_for(stage):
         if m in (0, 1, 2, 3, 4, 5):
             return 2
         return 3
-    if mc == "000013":
+    if mc in ("034", "000034"):     # Zero Legends: Uncanny Legends is done (Awakened Naala etc. now possible)
         return 4
-    return 3
+    return 3            # CotC, SoL, events and Uncanny Legends itself (UL rewards come only after clearing it)
 
 
 def owned_units(rng, meta, tier):
