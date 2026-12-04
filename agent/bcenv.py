@@ -227,13 +227,13 @@ FOCUS = {
 def treasures_for(stage, rng):
     """Only the treasures a player has earned before this stage: "p:E:I:C:A:S".
     E, I, C = chapters of Empire of Cats, Into the Future and Cats of the Cosmos treasures (0-3 each); within the
-    current chapter, the share of stages before this one. Earned treasures aren't always top quality, so those
-    are scaled by 0.7-1.
+    current chapter, the share of stages before this one. k4f's rule: all of those treasures are superior
+    (top quality).
     A, S = ItF / CotC crystals, which weaken aliens (ItF aliens start at 700% strength, each crystal set
     completed takes 100% off; 2 sets per chapter, BCU counts 600 for all 6). Players collect these as they
     clear, so they follow chapter progress without the quality penalty."""
     mc, m, st, star = stage
-    q = lambda: rng.uniform(0.7, 1.0)
+    q = lambda: 1.0                                      # superior treasures (k4f)
     E = I = C = 0.0
     Ip = Cp = 0.0                                        # raw chapter progress for crystals
     if mc == "000003" and m == 9:                        # Empire of Cats: star picks the chapter; Moons 47/49/50
