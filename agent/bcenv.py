@@ -263,7 +263,8 @@ def treasures_for(stage, rng):
 # Bazibastra, Bahamut (Crazed form), all lv30. Used for ~30% of focus battles (and as the fixed test lineup);
 # the rest use built lineups so the agent doesn't overfit to one team.
 # Ladder groups: battles go to the "frontier", the first stages in story order the agent doesn't yet win
-# reliably (curriculum win rate p < 0.6 or fewer than 5 tries), plus the next few. 15% go to the group's goal
+# reliably (curriculum win rate p < 0.6 or fewer than 5 tries), plus the next few; stages it keeps failing
+# ("walls") are set aside to 20% of ladder battles so they can't block the climb. 15% go to the group's goal
 # stages (the Moons) so the agent keeps seeing them.
 FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6}}
 
@@ -273,11 +274,19 @@ def ladder_pick(group, cur, rng):
     if rng.random() < 0.15:
         return lad["goals"][rng.integers(len(lad["goals"]))]
     stages = FOCUS[group]
-    ok = [f in cur.index and cur.p[cur.index[f]] >= 0.6 and cur.n[cur.index[f]] >= 5 for f in stages]
-    front = next((i for i, o in enumerate(ok) if not o), len(stages) - 1)
-    todo = [i for i in range(front, len(stages)) if not ok[i]][:lad["window"]]   # unbeaten stages ahead
-    done = [i for i in range(front) if rng.random() < 0.1][:2]                     # a little review
-    pick = todo + done
+    p = [cur.p[cur.index[f]] if f in cur.index else 0.5 for f in stages]
+    n = [cur.n[cur.index[f]] if f in cur.index else 0 for f in stages]
+    ok = [p[i] >= 0.6 and n[i] >= 5 for i in range(len(stages))]
+    # a "wall": tried 300+ times and still under 30%. Walls don't hold the ladder up (they'd fill the window and
+    # the agent would never see later stages); they get 1 battle in 5 so the agent keeps working on them.
+    wall = [n[i] >= 300 and p[i] < 0.3 for i in range(len(stages))]
+    walls = [i for i in range(len(stages)) if wall[i]]
+    if walls and rng.random() < 0.2:
+        return stages[walls[rng.integers(len(walls))]]
+    todo = [i for i in range(len(stages)) if not ok[i] and not wall[i]][:lad["window"]]   # next unbeaten stages
+    front = todo[0] if todo else len(stages)
+    done = [i for i in range(front) if ok[i] and rng.random() < 0.1][:2]                 # a little review
+    pick = (todo + done) or list(range(len(stages)))
     return stages[pick[rng.integers(len(pick))]]
 
 
