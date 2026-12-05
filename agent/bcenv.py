@@ -232,7 +232,8 @@ FOCUS = {
 
 
 def treasures_for(stage, rng):
-    """Only the treasures a player has earned before this stage: "p:E:I:C:A:S".
+    """Treasures for this stage: "p:E:I:C:A:S". k4f's rule (Dec 5): the whole current chapter's treasures and
+    crystals (as if the player farmed the chapter first), plus every earlier chapter, all superior.
     E, I, C = chapters of Empire of Cats, Into the Future and Cats of the Cosmos treasures (0-3 each); within the
     current chapter, the share of stages before this one. k4f's rule: all of those treasures are superior
     (top quality).
@@ -245,13 +246,12 @@ def treasures_for(stage, rng):
     Ip = Cp = 0.0                                        # raw chapter progress for crystals
     if mc == "000003" and m == 9:                        # Empire of Cats: star picks the chapter; Moons 47/49/50
         ch = 1 if st == 47 else 2 if st == 49 else 3 if st == 50 else star + 1
-        f = 1.0 if st >= 47 else st / 47
-        E = ((ch - 1) + f) * q()
+        E = ch * q()                                     # whole chapter
     elif mc == "000003" and m in (3, 4, 5):              # Into the Future ch.1-3 (Moon = stage 47)
-        Ip = (m - 3) + min(st, 47) / 47
+        Ip = m - 3 + 1                                   # whole chapter
         E, I = 3 * q(), Ip * q()
     elif mc == "000003" and m in (6, 7, 8):              # Cats of the Cosmos ch.1-3
-        Ip, Cp = 3, (m - 6) + min(st, 47) / 47
+        Ip, Cp = 3, m - 6 + 1                            # whole chapter
         E, I, C = 3 * q(), 3 * q(), Cp * q()
     elif mc == "000003" and m in (0, 1, 2):              # zombie outbreaks of EoC: after EoC, during ItF
         Ip = rng.uniform(0, 3)
@@ -267,7 +267,7 @@ def treasures_for(stage, rng):
         # exact CotC crystal drops: each chapter has 5 anti-Starred-Alien treasure groups on stages 1-5, 10-14,
         # 19-23, 28-32, 37-41 (1-based). A superior treasure takes 20% off (100% per full group, starred aliens
         # start at 1600%). Every crystal from earlier chapters plus those on stages before this one.
-        S = 500 * (m - 6) + 20 * sum(1 for i in COTC_CRYSTAL_STAGES if i < st)
+        S = 500 * (m - 6 + 1)                            # whole chapter's crystals (k4f, Dec 5)
     else:
         S = 1500 * Cp / 3
     return f"p:{E:.3f}:{I:.3f}:{C:.3f}:{A:.0f}:{S:.0f}"
@@ -305,6 +305,19 @@ def ladder_pick(group, cur, rng):
     done = [i for i in range(front) if ok[i] and rng.random() < 0.1][:2]                 # a little review
     pick = (todo + done) or list(range(len(stages)))
     return stages[pick[rng.integers(len(pick))]]
+
+
+# Stage-specific lineups found by lineup_search.py (k4f: CotC is diverse, walls need their own teams).
+# {"mc,map,stage,star": [[cat specs], ...]}; used in half the battles on that stage.
+STAGE_LINEUPS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stage_lineups.json")
+
+
+def load_stage_lineups():
+    try:
+        return {tuple(int(x) if i else x for i, x in enumerate(k.split(","))): v
+                for k, v in json.load(open(STAGE_LINEUPS_FILE)).items()}
+    except (OSError, ValueError):
+        return {}
 
 
 FOCUS_LINEUPS = {
@@ -386,6 +399,7 @@ class VecBattle:
         self.fixed = fixed
         self.focus, self.focus_frac = (FOCUS[focus] if focus else None), focus_frac
         self.focus_name = focus
+        self.stage_lineups = load_stage_lineups()
         self.focus_lineup = FOCUS_LINEUPS.get(focus) if focus else None
         # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
         b0 = Bridge(cp, home, heap="6g")
@@ -430,6 +444,9 @@ class VecBattle:
         else:
             stage = self.cur.sample()
         lv = level_for(stage)
+        found = self.stage_lineups.get(tuple(stage))
+        if found and self.rng.random() < 0.5:                  # a searched team for this stage
+            return (stage, list(found[self.rng.integers(len(found))]), treasures_for(stage, self.rng))
         if lv < 30 and self.rng.random() < 0.4:
             lineup = [u + f":{lv}" for u in USER_LINEUP]          # your EoC team
         else:
