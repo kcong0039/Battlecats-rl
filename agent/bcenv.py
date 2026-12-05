@@ -291,12 +291,12 @@ COTC_CRYSTAL_STAGES = [i for a in (0, 9, 18, 27, 36) for i in range(a, a + 5)]  
 # stages (the Moons) so the agent keeps seeing them.
 FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6},
                  # SoL: the "goals" are the ItF Moons, so 15% of SoL-focus battles keep ItF from being forgotten
-                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8}}
+                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8, "goal_frac": 0.25}}
 
 
 def ladder_pick(group, cur, rng):
     lad = FOCUS_LADDERS[group]
-    if rng.random() < 0.15:
+    if rng.random() < lad.get("goal_frac", 0.15):
         return lad["goals"][rng.integers(len(lad["goals"]))]
     stages = FOCUS[group]
     p = [cur.p[cur.index[f]] if f in cur.index else 0.5 for f in stages]
@@ -452,6 +452,8 @@ class VecBattle:
         else:
             stage = self.cur.sample()
         lv = level_for(stage)
+        if tuple(stage) in FOCUS["itfmoons"] and self.rng.random() < 0.3:     # k4f's ItF comp, as in itfmoons training
+            return (stage, [u + f":{lv}" for u in FOCUS_LINEUPS["itfmoons"]], treasures_for(stage, self.rng))
         found = self.stage_lineups.get(tuple(stage))
         if found and self.rng.random() < 0.5:                  # a searched team for this stage
             return (stage, list(found[self.rng.integers(len(found))]), treasures_for(stage, self.rng))
