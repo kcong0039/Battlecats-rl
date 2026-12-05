@@ -40,8 +40,9 @@ for s in stages:
     subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(__file__)))
     out = os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), f"lineups_{'_'.join(map(str, s))}.json")
     best = json.load(open(out))
-    good = [b for b in best if b["win"] > 0][:a.keep] or best[:1]     # always keep the best try
-    found[key] = [b["lineup"] for b in good]
+    good = [b["lineup"] for b in best if b["win"] > 0][:a.keep]
+    old = [lu for lu in found.get(key, []) if lu not in good]
+    found[key] = (good + old)[:a.keep + 1] or [best[0]["lineup"]]   # new winners first, keep earlier finds
     summary.append((key, best[0]["win"], best[0]["base_dmg"], best[0]["names"]))
     json.dump(found, open(STAGE_LINEUPS_FILE, "w"), indent=1)        # save as we go
 print("\nSUMMARY")

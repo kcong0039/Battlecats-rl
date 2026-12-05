@@ -223,11 +223,14 @@ EOC_MAPS = {9, 0, 1, 2}     # Empire of Cats and its zombie outbreaks
 
 # Stage groups that training can focus on (--focus). ItF Moons: Into the Future ch.1-3 "Moon" stages, where
 # a boss (and on ch.2/3 a big army) is held back until the enemy base drops below 70-75%.
+SOL_STAGES = [8, 8, 8, 8, 6, 8, 8, 8, 8, 6, 8, 8, 8, 6, 6, 8, 8, 6, 6, 8, 6, 6, 6, 6, 8, 8, 8, 6, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 8, 1]   # stages per SoL subchapter (BCU data)
 FOCUS = {
     "itfmoons": [("000003", 3, 47, 0), ("000003", 4, 47, 0), ("000003", 5, 47, 0)],
     # CotC Moons (Cat God, warping Shibalien Elites / Star Pengs, starred aliens). The agent can't scratch them yet,
     # so this group is a ladder: every CotC stage in story order, and training climbs it (see FOCUS_LADDERS)
     "cotcmoons": [("000003", m, st, 0) for m in (6, 7, 8) for st in range(48)],
+    # mid-to-late Stories of Legend (subchapters 19-49, crown 1), climbed in story order (k4f, Dec 5)
+    "solmid": [("000000", m, st, 0) for m in range(18, 49) for st in range(SOL_STAGES[m])],
 }
 
 
@@ -259,7 +262,10 @@ def treasures_for(stage, rng):
     elif mc == "000013":                                 # Uncanny Legends: far beyond the main chapters
         Ip, Cp = 3, 3
         E, I, C = 3 * q(), 3 * q(), 3 * q()
-    else:                                                # Stories of Legend, events, other: EoC+ItF done, some CotC
+    elif mc == "000000":                                 # Stories of Legend: EoC+ItF done; usual order is CotC
+        Ip, Cp = 3, (0 if m < 18 else 2)                 # ch.1-2 before SoL 19-49 (whole chapters, superior)
+        E, I, C = 3 * q(), 3 * q(), Cp * q()
+    else:                                                # events, other: EoC+ItF done, some CotC
         Ip, Cp = 3, rng.uniform(0, 3)
         E, I, C = 3 * q(), 3 * q(), Cp * q()
     A = 600 * Ip / 3
@@ -283,7 +289,9 @@ COTC_CRYSTAL_STAGES = [i for a in (0, 9, 18, 27, 36) for i in range(a, a + 5)]  
 # reliably (curriculum win rate p < 0.6 or fewer than 5 tries), plus the next few; stages it keeps failing
 # ("walls") are set aside to 20% of ladder battles so they can't block the climb. 15% go to the group's goal
 # stages (the Moons) so the agent keeps seeing them.
-FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6}}
+FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6},
+                 # SoL: the "goals" are the ItF Moons, so 15% of SoL-focus battles keep ItF from being forgotten
+                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8}}
 
 
 def ladder_pick(group, cur, rng):
