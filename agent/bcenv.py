@@ -387,11 +387,22 @@ class Curriculum:
         self.p[i] = 0.9 * self.p[i] + 0.1 * float(won)
 
     def state(self):
-        return {"p": self.p.tolist(), "n": self.n.tolist()}
+        # stage keys are saved too: the Mac's and the cloud's BCU data can list a different number of stages
+        # (5246 vs 5257 in Dec 2026), and matching by position alone silently threw the whole curriculum away
+        return {"p": self.p.tolist(), "n": self.n.tolist(), "keys": [",".join(map(str, sc)) for sc in self.pool]}
 
     def load(self, st):
-        if len(st.get("p", [])) == len(self.pool):
+        if "keys" in st:
+            for k, p, n in zip(st["keys"], st["p"], st["n"]):
+                sc = tuple(int(x) if i else x for i, x in enumerate(k.split(",")))
+                i = self.index.get(sc)
+                if i is not None:
+                    self.p[i], self.n[i] = p, n
+        elif len(st.get("p", [])) == len(self.pool):
             self.p, self.n = np.array(st["p"]), np.array(st["n"])
+        else:
+            print("curriculum: saved stage list doesn't match this BCU install (%d vs %d stages), starting fresh"
+                  % (len(st.get("p", [])), len(self.pool)), flush=True)
 
 
 class VecBattle:
