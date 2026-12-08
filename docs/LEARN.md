@@ -113,10 +113,6 @@ what the agent is getting better at:
 | `loss` | −10 | |
 | timeout | −2 | stalling forever |
 
-Your Doge Dark example falls out of this: a Manic Mohawk costs little
-(small `cats_lost` if it dies) and buys time; killing the Doge Dark pays
-`bounty`, and the extra money lets you deploy more, which leads to `enemy_base`
-and `win`. The agent learns that sequence because it pays.
 
 ### Training on many stages: the curriculum
 Each battle picks:
