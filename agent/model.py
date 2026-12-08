@@ -15,28 +15,31 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as Fn
 
+WIDTH = 2   # network width multiplier (k4f chose a bigger network on Dec 7 2026 after the SoL plateau)
+
 
 class BattleNet(nn.Module):
-    def __init__(self, lane_ch, bins, n_stats, slot_dim):
+    def __init__(self, lane_ch, bins, n_stats, slot_dim, width=WIDTH):
         super().__init__()
-        self.conv1 = nn.Conv1d(lane_ch, 64, 5, padding=2)
-        self.conv2 = nn.Conv1d(64, 64, 5, padding=2)
-        self.conv3 = nn.Conv1d(64, 32, 3, padding=1)
-        self.lane_fc = nn.Linear(32 * bins, 192)
-        self.stats_fc = nn.Linear(n_stats, 64)
-        self.mix = nn.Linear(192 + 64, 256)
-        self.slot_enc1 = nn.Linear(slot_dim, 64)
-        self.slot_enc2 = nn.Linear(64, 64)
+        w = width                                  # 1 = the original size; 2 = twice as wide (Dec 2026)
+        self.conv1 = nn.Conv1d(lane_ch, 64 * w, 5, padding=2)
+        self.conv2 = nn.Conv1d(64 * w, 64 * w, 5, padding=2)
+        self.conv3 = nn.Conv1d(64 * w, 32 * w, 3, padding=1)
+        self.lane_fc = nn.Linear(32 * w * bins, 192 * w)
+        self.stats_fc = nn.Linear(n_stats, 64 * w)
+        self.mix = nn.Linear(192 * w + 64 * w, 256 * w)
+        self.slot_enc1 = nn.Linear(slot_dim, 64 * w)
+        self.slot_enc2 = nn.Linear(64 * w, 64 * w)
         # attention: query from the slot's cat, keys/values from each battlefield column (CNN features + position)
-        self.att_q = nn.Linear(64, 32)
-        self.att_k = nn.Linear(32, 32)
-        self.att_v = nn.Linear(32, 32)
-        self.att_pos = nn.Parameter(torch.randn(bins, 32) * 0.1)
-        self.slot_score1 = nn.Linear(256 + 64 + 32, 128)
-        self.slot_score2 = nn.Linear(128, 1)
-        self.other = nn.Linear(256, 3)        # wait, wallet, cannon
-        self.v1 = nn.Linear(256, 128)
-        self.v2 = nn.Linear(128, 1)
+        self.att_q = nn.Linear(64 * w, 32 * w)
+        self.att_k = nn.Linear(32 * w, 32 * w)
+        self.att_v = nn.Linear(32 * w, 32 * w)
+        self.att_pos = nn.Parameter(torch.randn(bins, 32 * w) * 0.1)
+        self.slot_score1 = nn.Linear(256 * w + 64 * w + 32 * w, 128 * w)
+        self.slot_score2 = nn.Linear(128 * w, 1)
+        self.other = nn.Linear(256 * w, 3)        # wait, wallet, cannon
+        self.v1 = nn.Linear(256 * w, 128 * w)
+        self.v2 = nn.Linear(128 * w, 1)
 
     def trunk(self, lane, stats):
         c = Fn.relu(self.conv1(lane))
@@ -67,16 +70,59 @@ class BattleNet(nn.Module):
         return logits, value
 
 
+def _blocks(old, new, parts):
+    """Map old input indices into a concatenated input whose parts each got wider: parts = [(old, new), ...]."""
+    idx, o, n = [], 0, 0
+    for po, pn in parts:
+        idx += list(range(n, n + po)); o += po; n += pn
+    return idx
+
+
 def load_grown(net, sd):
-    """Load a checkpoint into a net whose layers may have gained inputs since (e.g. new stats).
-    Old weights are kept; weights for the new inputs start at zero, so behaviour is unchanged at first.
-    Brand-new layers (e.g. the slot attention) start from their fresh random init.
-    Returns the names of the layers that grew or were added."""
+    """Load a checkpoint into a net that may be bigger than the one that saved it:
+    - layers that gained inputs (new stats/features): old weights kept, new input weights zero;
+    - a wider net (WIDTH): the old units sit in the first slots; the new units get their usual random input
+      weights but ZERO weight into the next layer (and zero attention-query weight), so the wider net computes
+      exactly what the old one did at first, and the new units then learn whatever helps.
+    Brand-new layers start from their fresh random init. Returns the names of the layers that grew or were added."""
     own, grown = net.state_dict(), []
     sd = dict(sd)
-    for k, w in sd.items():
-        if k in own and own[k].shape != w.shape and w.dim() == 2 and own[k].shape[0] == w.shape[0] \
-                and own[k].shape[1] > w.shape[1]:
-            nw = torch.zeros_like(own[k]); nw[:, :w.shape[1]] = w; sd[k] = nw; grown.append(k)
+    orig = dict(sd)                                               # shapes as saved (sd gets replaced as we go)
+    bins = net.att_pos.shape[0]
+    # which input columns of each layer hold the OLD inputs (concatenated inputs widen part by part)
+    def old_cols(k, w_old, w_new):
+        if k == "mix.weight":
+            a = orig["lane_fc.weight"].shape[0]; b = orig["stats_fc.weight"].shape[0]
+            return _blocks(w_old, w_new, [(a, net.lane_fc.out_features), (b, net.stats_fc.out_features)])
+        if k == "slot_score1.weight":
+            g = orig["mix.weight"].shape[0]; e = orig["slot_enc2.weight"].shape[0]; v = orig["att_v.weight"].shape[0]
+            return _blocks(w_old, w_new, [(g, net.mix.out_features), (e, net.slot_enc2.out_features),
+                                          (v, net.att_v.out_features)])
+        if k == "lane_fc.weight" and orig["conv3.weight"].shape[0] != net.conv3.out_channels:
+            return list(range(orig["conv3.weight"].shape[0] * bins))     # channel-major flatten: old channels first
+        return list(range(w_old))
+    for k, w in list(sd.items()):
+        if k not in own or own[k].shape == w.shape:
+            continue
+        nw = own[k].clone()
+        if k == "att_pos":
+            nw[:, :w.shape[1]] = w
+        elif w.dim() == 1:                                        # bias: old units first, new units keep init
+            nw[:w.shape[0]] = w
+            if k == "att_q.bias":
+                nw[w.shape[0]:] = 0
+        else:
+            r = w.shape[0]
+            cols = old_cols(k, w.shape[1], nw.shape[1])
+            fresh = nw[r:].clone()
+            nw.zero_()
+            nw[r:] = fresh                                         # new units: random input weights
+            if k == "att_q.weight":
+                nw[r:] = 0                                         # ...except queries: keep attention unchanged
+            if w.dim() == 2:
+                nw[:r, cols] = w
+            else:                                                  # conv (out, in, kernel)
+                nw[:r, :w.shape[1]] = w
+        sd[k] = nw; grown.append(k)
     missing, _ = net.load_state_dict(sd, strict=False)
     return grown + list(missing)

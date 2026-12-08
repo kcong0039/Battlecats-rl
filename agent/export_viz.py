@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from bcenv import BINS, N_STATS, SLOT_EXTRA, USER_LINEUP, VecBattle
-from model import BattleNet
+from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
 ap.add_argument("ckpt"); ap.add_argument("out")
@@ -29,7 +29,7 @@ ck = torch.load(a.ckpt, weights_only=False)
 names = ck["features"]
 F = len(names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
-net.load_state_dict(ck["net"]); net.eval()
+load_grown(net, ck["net"]); net.eval()
 
 # ---- display names for units/enemies ----
 def load_names(path, prefix):
