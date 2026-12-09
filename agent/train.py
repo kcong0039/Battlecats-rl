@@ -26,6 +26,7 @@ ap.add_argument("--out", default="runs/main")
 ap.add_argument("--resume", default=None)
 ap.add_argument("--fixed", default=None, help='pin one scenario, e.g. "000003,9,50,2" (uses your lineup, lv20, no treasures)')
 ap.add_argument("--focus", default=None, help='spend most battles on a stage group, e.g. "itfmoons"')
+ap.add_argument("--lr", type=float, default=2.5e-4, help="learning rate (lower = steadier, less forgetting)")
 ap.add_argument("--focus-frac", type=float, default=0.6, help="share of battles on the focus group")
 args = ap.parse_args()
 torch.set_num_threads(max(1, (os.cpu_count() or 4) // 4))
@@ -42,7 +43,7 @@ env = VecBattle(args.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=in
 print(f"{len(env.cur.pool)} stages in the training pool, {len(env.catalogs[30].cats)} cats to build lineups from", flush=True)
 F = len(env.names)
 net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
-opt = torch.optim.Adam(net.parameters(), lr=2.5e-4, eps=1e-5)
+opt = torch.optim.Adam(net.parameters(), lr=args.lr, eps=1e-5)
 start_step = 0
 resume = args.resume or (os.path.join(args.out, "latest.pt") if os.path.exists(os.path.join(args.out, "latest.pt")) else None)
 if resume:
@@ -51,6 +52,8 @@ if resume:
         grown = load_grown(net, ck["net"])
         if not grown:
             opt.load_state_dict(ck["opt"])
+            for g in opt.param_groups:
+                g["lr"] = args.lr                                  # --lr wins over the saved rate
         start_step = ck["step"]
         env.cur.load(ck.get("curriculum", {}))
         print(f"resumed from {resume} at step {start_step}" + (f" (new inputs added to {grown})" if grown else ""), flush=True)
