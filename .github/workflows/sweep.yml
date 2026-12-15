@@ -1,0 +1,57 @@
+# Check which EoC / ItF stages the latest checkpoint beats (agent/sweep.py), split over 6 free runners.
+# Results: the "sweep-merged" artifact and the run's summary page.
+name: sweep
+on:
+  workflow_dispatch:
+    inputs:
+      group: {description: "stage group in bcenv.FOCUS", default: "eocitf"}
+      n: {description: "battles per stage", default: "4"}
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3, 4, 5]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q torch numpy --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/cache@v4
+        with: {path: ~/bcu/bcu-assets, key: bcu-assets-v1}
+      - run: scripts/setup_linux.sh ~/bcu
+      - run: scripts/pull_checkpoint.sh agent/runs/main
+      - name: Sweep
+        run: |
+          source env.sh && cd agent
+          python sweep.py runs/main/latest.pt --group "${{ inputs.group }}" --n "${{ inputs.n }}" \
+            --shard "${{ matrix.shard }}/6" --out "sweep_${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v4
+        with: {name: "sweep-${{ matrix.shard }}", path: "agent/sweep_${{ matrix.shard }}.json"}
+  merge:
+    needs: sweep
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: "sweep-*", merge-multiple: true}
+      - name: Summary
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, glob
+          rs = [r for f in sorted(glob.glob("sweep_*.json")) for r in json.load(open(f))]
+          json.dump(rs, open("sweep.json", "w"), indent=1)
+          lost = [r for r in rs if r["won"] == 0]
+          print(f"**Beaten {len(rs) - len(lost)}/{len(rs)} stages**\n")
+          print("| not beaten | enemy base left |\n|---|---|")
+          for r in lost:
+              print(f"| {r['name']} | {r['base_left']:.2f} |")
+          PY
+          cat "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: {name: sweep-merged, path: sweep.json}

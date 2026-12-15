@@ -231,6 +231,10 @@ FOCUS = {
     "cotcmoons": [("000003", m, st, 0) for m in (6, 7, 8) for st in range(48)],
     # mid-to-late Stories of Legend (subchapters 19-49, crown 1), climbed in story order (k4f, Dec 5)
     "solmid": [("000000", m, st, 0) for m in range(18, 49) for st in range(SOL_STAGES[m])],
+    # all of Empire of Cats (map 9: stages 0-46 x chapters 1-3 + the 3 Moons) and Into the Future (maps 3-5)
+    "eocitf": ([("000003", 9, st, ch) for ch in range(3) for st in range(47)]
+               + [("000003", 9, 47, 0), ("000003", 9, 49, 1), ("000003", 9, 50, 2)]
+               + [("000003", m, st, 0) for m in (3, 4, 5) for st in range(48)]),
 }
 
 
@@ -291,13 +295,21 @@ COTC_CRYSTAL_STAGES = [i for a in (0, 9, 18, 27, 36) for i in range(a, a + 5)]  
 # stages (the Moons) so the agent keeps seeing them.
 FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6},
                  # SoL: the "goals" are the ItF Moons, so 15% of SoL-focus battles keep ItF from being forgotten
-                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8, "goal_frac": 0.25}}
+                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8, "goal_frac": 0.25,
+                            # k4f (Dec 15): it must keep beating all of EoC and ItF -> 15% review battles there
+                            "review": "eocitf", "review_frac": 0.15}}
 
 
 def ladder_pick(group, cur, rng):
     lad = FOCUS_LADDERS[group]
     if rng.random() < lad.get("goal_frac", 0.15):
         return lad["goals"][rng.integers(len(lad["goals"]))]
+    if "review" in lad and rng.random() < lad["review_frac"] / (1 - lad.get("goal_frac", 0.15)):
+        # review: mostly the stages in the review group it doesn't win reliably yet, some of the rest
+        rev = FOCUS[lad["review"]]
+        w = np.array([(1.05 - cur.p[cur.index[f]]) if f in cur.index and cur.n[cur.index[f]] >= 3 else 1.0
+                      for f in rev])
+        return rev[rng.choice(len(rev), p=w / w.sum())]
     stages = FOCUS[group]
     p = [cur.p[cur.index[f]] if f in cur.index else 0.5 for f in stages]
     n = [cur.n[cur.index[f]] if f in cur.index else 0 for f in stages]
