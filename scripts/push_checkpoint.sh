@@ -3,7 +3,7 @@
 #   scripts/push_checkpoint.sh [run dir, default agent/runs/main]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RUN="${1:-$ROOT/agent/runs/main}"
+RUN="$(cd "${1:-$ROOT/agent/runs/main}" && pwd)"   # absolute, because the script cd's into a temp dir below
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 URL="${CKPT_PUSH_URL:-$(git -C "$ROOT" remote get-url origin)}"   # CKPT_PUSH_URL: set by the GitHub Actions trainer
