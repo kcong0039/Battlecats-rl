@@ -1,0 +1,73 @@
+# Cloud training on GitHub's free runners (public repo = free minutes, 4 CPUs, up to 6 h per job).
+# Each run resumes from the `checkpoints` branch, trains ~5 h, pushes a checkpoint every hour,
+# then starts the next run itself. To stop the chain: set the repo variable TRAIN_STOP=true
+# (Settings > Secrets and variables > Actions > Variables), or cancel the run in the Actions tab.
+name: train
+on:
+  workflow_dispatch:
+    inputs:
+      hours: {description: "hours to train this run", default: "5"}
+      focus: {description: "train.py --focus group", default: "solmid"}
+      envs: {description: "parallel battles", default: "4"}
+  schedule:
+    - cron: "17 */6 * * *"     # backup restart in case the chain breaks (skipped while a run is going)
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: train
+  cancel-in-progress: false
+jobs:
+  train:
+    if: vars.TRAIN_STOP != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      HOURS: ${{ inputs.hours || '5' }}
+      FOCUS: ${{ inputs.focus || 'solmid' }}
+      ENVS: ${{ inputs.envs || '4' }}
+      CKPT_PUSH_URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Install PyTorch (CPU)
+        run: pip install -q torch numpy --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/cache@v4
+        with:
+          path: ~/bcu/bcu-assets
+          key: bcu-assets-v1
+      - name: Set up BCU
+        run: scripts/setup_linux.sh ~/bcu
+      - name: Get the latest checkpoint
+        run: scripts/pull_checkpoint.sh agent/runs/main
+      - name: Train
+        run: |
+          source env.sh
+          cd agent
+          python train.py --envs "$ENVS" --focus "$FOCUS" --out runs/main > runs/main/train.log 2>&1 &
+          PID=$!
+          END=$(( $(date +%s) + $(python -c "print(int(float('$HOURS')*3600))") ))
+          NEXT=$(( $(date +%s) + 3600 ))
+          while kill -0 $PID 2>/dev/null && [ "$(date +%s)" -lt "$END" ]; do
+            sleep 60
+            if [ "$(date +%s)" -ge "$NEXT" ]; then
+              tail -n 3 runs/main/train.log || true
+              ../scripts/push_checkpoint.sh runs/main || echo "push failed, will retry next hour"
+              NEXT=$(( NEXT + 3600 ))
+            fi
+          done
+          touch runs/main/STOP          # train.py saves and exits at the end of its current update
+          wait $PID || true
+          tail -n 20 runs/main/train.log
+      - name: Push the checkpoint
+        if: always()
+        run: |
+          [ -f agent/runs/main/latest.pt ] && scripts/push_checkpoint.sh agent/runs/main
+      - name: Start the next run
+        if: success() && vars.TRAIN_STOP != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run train.yml -R "${{ github.repository }}" -f hours="$HOURS" -f focus="$FOCUS" -f envs="$ENVS"

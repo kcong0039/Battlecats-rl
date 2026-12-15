@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="${1:-$ROOT/agent/runs/main}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-URL="$(git -C "$ROOT" remote get-url origin)"
+URL="${CKPT_PUSH_URL:-$(git -C "$ROOT" remote get-url origin)}"   # CKPT_PUSH_URL: set by the GitHub Actions trainer
 cd "$TMP"
 git init -q -b checkpoints
 cp "$RUN/latest.pt" latest.pt
