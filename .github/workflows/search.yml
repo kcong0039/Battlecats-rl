@@ -1,0 +1,35 @@
+# Lineup search (agent/search_walls.py) on given stages with the latest checkpoint, one runner per stage.
+# Each job prints "STAGE_TEAMS <json>" with the teams for its stage; merge those into agent/stage_lineups.json.
+name: search
+on:
+  workflow_dispatch:
+    inputs:
+      stages: {description: "JSON list of stages, e.g. [\"000003,4,46,0\"]", required: true}
+      gens: {description: "generations", default: "4"}
+      pop: {description: "teams per generation", default: "6"}
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: {stage: "${{ fromJSON(inputs.stages) }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q torch numpy --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/cache@v4
+        with: {path: ~/bcu/bcu-assets, key: bcu-assets-v1}
+      - run: scripts/setup_linux.sh ~/bcu
+      - run: scripts/pull_checkpoint.sh agent/runs/main
+      - name: Search
+        run: |
+          source env.sh && cd agent
+          echo '{}' > stage_lineups.json
+          python search_walls.py runs/main/latest.pt --stages "${{ matrix.stage }}" --gens "${{ inputs.gens }}" --pop "${{ inputs.pop }}"
+          echo "STAGE_TEAMS $(python -c 'import json; print(json.dumps(json.load(open("stage_lineups.json"))))')"
