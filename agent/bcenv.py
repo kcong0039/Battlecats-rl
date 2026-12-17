@@ -201,7 +201,20 @@ class Episode:
                 r["boss_prepared"] += (3.0 if t[1] else 1.0) * (readiness(prev) - 0.5)
         # While a trigger is still pending, investing in the wallet (worker level) is a good use of time.
         # Worker levels (more income, bigger wallet) pay off in every battle; a bit more before a boss trigger.
-        r["wallet_build"] = (0.15 if before else 0.1) * (s["workLv"] - prev["workLv"])
+        # k4f (Dec 17): it almost never upgraded (P ~0.05% when affordable). Bigger reward, but for SMART upgrades:
+        #   0.5 a level (0.75 while a boss trigger is pending), up from 0.1 / 0.15,
+        #   x timing: full in the first 60 s, falling to 0.3x by 4 min (a late level has little time to pay back),
+        #   x safety: 0.3x if our base was hit this step (money should go to defense then),
+        #   x waste: 1.3x if the wallet was nearly full (that income would have been lost anyway).
+        lv = s["workLv"] - prev["workLv"]
+        if lv > 0:
+            secs = s["time"] / 30
+            timing = 1.0 if secs <= 60 else max(0.3, 1.0 - 0.7 * (secs - 60) / 180)
+            safety = 0.3 if ub > 0 else 1.0
+            waste = 1.3 if prev["maxMoney"] > 0 and prev["money"] >= 0.8 * prev["maxMoney"] else 1.0
+            r["wallet_build"] = (0.75 if before else 0.5) * lv * timing * safety * waste
+        else:
+            r["wallet_build"] = 0.0
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
             r["win"] = 30.0 + 5.0 * (1 - s["time"] / (MAX_SECONDS * 30))   # winning is the goal; faster pays a bit more

@@ -108,7 +108,7 @@ what the agent is getting better at:
 | `shield_lost` | −0.15 × cost of cheap cats (<200¢) that died ÷ 1000 | a tiny cost per meat shield, so it shields but does not over-shield and drain the wallet |
 | `money_capped` | −0.01 per step at max money, −0.002 per ready slot | income and cooldowns going to waste |
 | `cannon_idle` | −0.005 per step the cannon is full while enemies are on the field | use your cannon |
-| `wallet_build` | +0.1 per worker level (+0.15 before a boss trigger) | income and wallet size win long battles |
+| `wallet_build` | +0.5 per worker level (+0.75 before a boss trigger), × timing (full in the first 60 s, down to 0.3× by 4 min), × 0.3 if our base was hit that step, × 1.3 if the wallet was nearly full | smart upgrades: early, when safe, and with money that would otherwise be wasted (raised Dec 17: it had stopped upgrading at all) |
 | `win` | +30, plus up to +5 more for winning fast | the goal |
 | `loss` | −10 | |
 | timeout | −2 | stalling forever |
