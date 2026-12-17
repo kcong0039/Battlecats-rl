@@ -87,7 +87,7 @@ def trigger_stats(s):
 class Episode:
     """State + reward bookkeeping for one battle."""
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
-                   "cannon_idle", "boss_prepared", "wallet_build", "win", "loss"]
+                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "win", "loss"]
 
     lim = {}                                  # stage restrictions (set by VecBattle)
 
@@ -144,6 +144,27 @@ class Episode:
                             *self.cover(key)]
         return {"lane": lane, "stats": stats, "slots": slots}
 
+    def outranged_share(self, s):
+        """Share of our attacking cats' DPS that comes from cats outranging every enemy that could hit them:
+        an enemy is within the cat's range in front of it, and no enemy's range reaches the cat."""
+        ix = self.ix
+        enemies = [(p, self.raw_types[k][0]) for d, k, p, _, _ in s["ents"] if d == 1 and k in self.raw_types]
+        if not enemies:
+            return 0.0
+        safe = total = 0.0
+        for d, k, p, _, _ in s["ents"]:
+            if d == 1 or k not in self.raw_types:
+                continue
+            raw = self.raw_types[k][0]
+            gaps = [p - ep for ep, _ in enemies if ep <= p]          # enemies in front of this cat (lower pos)
+            if not gaps or min(gaps) > raw[ix["range"]]:
+                continue                                             # nothing to hit: not attacking
+            dps = max(raw[ix["dps"]], 0.0)
+            total += dps
+            if all(p - ep > er[ix["range"]] for ep, er in enemies if ep <= p):
+                safe += dps
+        return safe / total if total > 0 else 0.0
+
     def cover(self, key):
         """Would this cat be protected if deployed now? It walks up until the enemy front is in its range,
         so it stands about `range` behind the front. Meat shield = our cats between it and the enemy front.
@@ -185,7 +206,11 @@ class Episode:
         r["damage_dealt"] = 0.3 * s["dmg"] / max(s["ebase"][1], 1)  # hurting enemies at all (small: don't farm)
         r["cats_lost"] = -0.5 * s["lost"] / max(s["maxMoney"], 1000)  # money thrown away on dying cats (>=200c only)
         # k4f: a tiny cost for cheap cats (meat shields, <200c) dying, so it doesn't over-shield and drain the wallet
-        r["shield_lost"] = -0.15 * s.get("lost_cheap", 0) / 1000
+        # halved Dec 17 (it averaged -1.7 a battle, nearly as much as losing real cats)
+        r["shield_lost"] = -0.075 * s.get("lost_cheap", 0) / 1000
+        # k4f (Dec 17): outranging matters most. Of this step's damage, the share dealt by cats that have an
+        # enemy in range but that no enemy can reach pays again, 2x the damage_dealt rate.
+        r["outrange"] = 0.6 * s["dmg"] / max(s["ebase"][1], 1) * self.outranged_share(s) if s["dmg"] > 0 else 0.0
         capped = s["maxMoney"] > 0 and s["money"] >= 0.98 * s["maxMoney"]
         ready = sum(1 for p, c, _, _ in s["slots"] if p >= 0 and c == 0)
         r["money_capped"] = -(0.01 + 0.002 * ready) if capped else 0.0   # wasted income + idle cooldowns
