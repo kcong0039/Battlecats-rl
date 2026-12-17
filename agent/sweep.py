@@ -9,7 +9,7 @@ A stage counts as beaten if at least one of the battles is won.
 import argparse, json, os, time
 import numpy as np
 import torch
-from bcenv import VecBattle, FOCUS, level_for, treasures_for, BINS, N_STATS, SLOT_EXTRA
+from bcenv import VecBattle, FOCUS, FOCUS_LINEUPS, level_for, treasures_for, BINS, N_STATS, SLOT_EXTRA
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -18,12 +18,15 @@ ap.add_argument("--group", default="eocitf")
 ap.add_argument("--n", type=int, default=4, help="battles per stage")
 ap.add_argument("--envs", type=int, default=4)
 ap.add_argument("--shard", default="0/1", help="i/k: only every k-th stage starting at i (to split across machines)")
+ap.add_argument("--stages", nargs="*", default=None, help="explicit stages (mc,map,stage,star) instead of a group")
+ap.add_argument("--lineup", default="built", help='"built" or a FOCUS_LINEUPS name such as itfmoons')
 ap.add_argument("--greedy", action="store_true")
 ap.add_argument("--out", default=None)
 a = ap.parse_args()
 
 i, k = map(int, a.shard.split("/"))
-stages = FOCUS[a.group][i::k]
+stages = ([tuple(int(x) if j else x for j, x in enumerate(t.split(","))) for t in a.stages] if a.stages
+          else FOCUS[a.group])[i::k]
 rng = np.random.default_rng(0)
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=None,
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
@@ -45,7 +48,10 @@ for sc in stages:
     lv = level_for(sc)
     b = env.bridges[0]
     owned = env._owned(rng, env.unitmeta, env._tier(sc))
-    lineup = env._build_lineup(rng, env.catalogs[lv], env._stage_traits(b, sc), lv, owned, lim=env._stage_lim(b, sc))
+    if a.lineup == "built":
+        lineup = env._build_lineup(rng, env.catalogs[lv], env._stage_traits(b, sc), lv, owned, lim=env._stage_lim(b, sc))
+    else:
+        lineup = [u + f":{lv}" for u in FOCUS_LINEUPS[a.lineup]]
     env.fixed = (sc, lineup, treasures_for(sc, rng))
     for j in range(len(env.bridges)):
         env._reset(j)
