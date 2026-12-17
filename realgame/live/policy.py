@@ -3,7 +3,7 @@ import numpy as np
 import torch
 
 from . import AGENT  # noqa: F401  (puts agent/ on the path)
-from bcenv import BINS, N_STATS, SLOT_EXTRA
+from bcenv import BINS, LANE_EXTRA, N_STATS, SLOT_EXTRA
 from model import BattleNet, load_grown
 
 
@@ -12,7 +12,7 @@ class Policy:
         sd = torch.load(ckpt, map_location="cpu", weights_only=False)["net"]
         width = sd["conv1.weight"].shape[0] // 64          # small net = 1, wide net = 2
         F = n_features
-        self.net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA, width=width)
+        self.net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA, width=width)
         load_grown(self.net, sd)
         self.net.eval()
         self.width = width

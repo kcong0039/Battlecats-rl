@@ -95,6 +95,8 @@ last time we saw it fire, at the known charge speed. Battle time: wall clock x 3
 - **Unit HP.** The game shows no HP bars, so every unit counts as full HP. The agent trained with exact HP
   fractions in its lane map, so it may over-rate a nearly dead enemy. The fix is on the training side: fine-tune
   with an observation that hides HP the same way (frac = 1), so the agent learns to play with what a person sees.
+- **Enemy fight state.** Since Dec 17 the agent also sees whether enemies are mid-attack, knocked back, frozen,
+  slowed or weakened. The screen reader doesn't read those yet, so those lane channels stay 0 in the real game.
 - **Off-screen units.** Fully pinched out, most stages fit on screen. On long ones the far end is cut off, and the
   agent sees no enemies there.
 - **Enemies the rehearsal never met.** A boss that only shows up after a base-HP trigger the agent never reached in

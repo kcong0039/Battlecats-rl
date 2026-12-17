@@ -97,7 +97,7 @@ def main():
                 cam = b.recv()
                 labels.write(json.dumps({
                     "frame": path, "battle": battle, "cam": {"siz": cam["siz"], "pos": cam["pos"]},
-                    "ents": [[d, names[k], p, hp, mh] for d, k, p, hp, mh in s["ents"]],
+                    "ents": [[d, names[k], p, hp, mh] for d, k, p, hp, mh, *_ in s["ents"]],
                     "money": s["money"], "maxMoney": s["maxMoney"], "workLv": s["workLv"],
                     "cannon": s["cannon"], "maxCannon": s["maxCannon"], "ebase": s["ebase"], "ubase": s["ubase"],
                     "slots": [[p, c, mc_] for p, c, mc_, _ in s["slots"]], "time": s["time"]}) + "\n")

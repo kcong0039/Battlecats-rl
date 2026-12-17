@@ -47,7 +47,7 @@ def lane_counts(ents, e_world, u_world, bins=12):
     """Coarse per-side unit counts along the lane, for comparing perception with BCU's truth."""
     out = np.zeros((2, bins))
     span = max(u_world - e_world, 1)
-    for d, _, p, _, _ in ents:
+    for d, _, p, *_ in ents:
         out[0 if d == 1 else 1, int(np.clip((p - e_world) / span * bins, 0, bins - 1))] += 1
     return out
 
@@ -154,7 +154,7 @@ def main():
                 cv2.putText(vis, f"t={rec['t']}s {rec['act']} money {s['money']}/{s['maxMoney']} lv{s['workLv']} "
                             f"base {s['ebase'][0]} units e{rec['units'][0]} c{rec['units'][1]}",
                             (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-                for d, k, pos, _, _ in s["ents"]:
+                for d, k, pos, *_ in s["ents"]:
                     x = int(per.cam.to_screen(pos))
                     cv2.circle(vis, (x, int(0.66 * img.shape[0]) + (8 if d == 1 else -8)), 5,
                                (0, 0, 255) if d == 1 else (255, 0, 0), -1)
