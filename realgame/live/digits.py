@@ -17,7 +17,13 @@ import numpy as np
 GW, GH = 12, 18
 
 
+def soften(crop):
+    """Rehearsal frames are JPEGs, phone screenshots are lossless: a light blur makes both look alike."""
+    return cv2.GaussianBlur(crop, (3, 3), 0)
+
+
 def mask_yellow(crop):
+    crop = soften(crop)
     b, g, r = [crop[..., i].astype(int) for i in range(3)]
     return ((r > 170) & (g > 140) & (b < 140) & (r - b > 70)).astype(np.uint8)
 

@@ -64,10 +64,17 @@ class Hud:
         win, _ = base_window(img, sx)
         if win is None:
             return None
+        den = str(max_hp)
         for text, box, n in self.dig["base"].find_rows(win):
             p = digits.parse_pair(text, {max_hp})
             if p:
                 return p[0]
+            # units often cover the end of the text: accept "N/MAX" if at least the first 3 digits of MAX are there
+            if text.count("/") == 1:
+                num, rest = text.split("/")
+                if num.isdigit() and len(rest) >= 3 and rest[:3] == den[:3] and int(num) <= max_hp \
+                        and len(num) <= len(den):
+                    return int(num)
         return None
 
     def slots_lit(self, img):
