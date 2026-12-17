@@ -108,7 +108,14 @@ last time we saw it fire, at the known charge speed. Battle time: wall clock x 3
 
 Only in the cloud, against `--sim`, a fake phone that serves BCU frames at 2400x1080 and turns taps into BCU
 actions. That checks the whole loop (screen reading, observation, decisions, taps, tap confirmation) against BCU's
-truth, but not the look of the real game. See the PR for the numbers.
+truth, but not the look of the real game.
+
+Dec 17 2026, ItF Moon ch.1, k4f's ItF comp at lv30, small (96.7M) network, stage pack from 10 rehearsal battles:
+- held-out rehearsal frames: money read right 99%, base HP 79% (the rest unreadable, then the last value is kept),
+  buttons and cannon 100%, bases found 99%, unit count off by ~2.8 of ~32 per frame
+- playing from pixels on the fake phone: **4/4 wins, average 64 s**. The same agent with BCU's exact state: 4/4,
+  average 69 s. Money read exactly every tick; lane counts (12 slices x 2 sides) off by ~10 of ~30 units per tick,
+  mostly units put one slice off.
 
 ## Files
 
