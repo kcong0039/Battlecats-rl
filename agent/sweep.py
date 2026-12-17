@@ -9,7 +9,7 @@ A stage counts as beaten if at least one of the battles is won.
 import argparse, json, os, time
 import numpy as np
 import torch
-from bcenv import VecBattle, FOCUS, FOCUS_LINEUPS, level_for, treasures_for, BINS, N_STATS, SLOT_EXTRA
+from bcenv import VecBattle, FOCUS, FOCUS_LINEUPS, level_for, treasures_for, BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -31,7 +31,7 @@ rng = np.random.default_rng(0)
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=1, fixed=None,
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"))
 F = len(env.names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA)
 load_grown(net, torch.load(a.ckpt, weights_only=False, map_location="cpu")["net"]); net.eval()
 
 

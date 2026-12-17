@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as Fn
 
 import heuristic
-from bcenv import BINS, N_STATS, SLOT_EXTRA, VecBattle
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, VecBattle
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -25,7 +25,7 @@ a = ap.parse_args()
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=int(time.time()),
                 cache_dir=os.path.join(os.path.dirname(os.path.abspath(a.ckpt)), "cache"), focus=a.focus)
 F = len(env.names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA)
 ck = torch.load(a.ckpt, weights_only=False)
 load_grown(net, ck["net"])
 

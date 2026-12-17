@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import torch.nn.functional as Fn
 
-from bcenv import BINS, N_STATS, SLOT_EXTRA, VecBattle
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, VecBattle
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -47,7 +47,7 @@ _ck0 = args.resume or os.path.join(args.out, "latest.pt")
 width = (int(os.environ["BC_WIDTH"]) if "BC_WIDTH" in os.environ else
          torch.load(_ck0, weights_only=False, map_location="cpu")["net"]["conv1.weight"].shape[0] // 64
          if os.path.exists(_ck0) else None)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA, **({"width": width} if width else {}))
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA, **({"width": width} if width else {}))
 print(f"network width {net.conv1.out_channels // 64}: {sum(p.numel() for p in net.parameters()):,} parameters", flush=True)
 opt = torch.optim.Adam(net.parameters(), lr=args.lr, eps=1e-5)
 start_step = 0
