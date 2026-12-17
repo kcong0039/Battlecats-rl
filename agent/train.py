@@ -15,7 +15,7 @@ import numpy as np
 import torch
 import torch.nn.functional as Fn
 
-from bcenv import BINS, N_STATS, SLOT_EXTRA, VecBattle
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, VecBattle
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -42,7 +42,13 @@ env = VecBattle(args.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=in
                 cache_dir=os.path.join(args.out, "cache"), focus=args.focus, focus_frac=args.focus_frac)
 print(f"{len(env.cur.pool)} stages in the training pool, {len(env.catalogs[30].cats)} cats to build lineups from", flush=True)
 F = len(env.names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+_ck0 = args.resume or os.path.join(args.out, "latest.pt")
+# network width: BC_WIDTH if set, otherwise whatever the checkpoint we resume from has (1 = small, 2 = wide)
+width = (int(os.environ["BC_WIDTH"]) if "BC_WIDTH" in os.environ else
+         torch.load(_ck0, weights_only=False, map_location="cpu")["net"]["conv1.weight"].shape[0] // 64
+         if os.path.exists(_ck0) else None)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA, **({"width": width} if width else {}))
+print(f"network width {net.conv1.out_channels // 64}: {sum(p.numel() for p in net.parameters()):,} parameters", flush=True)
 opt = torch.optim.Adam(net.parameters(), lr=args.lr, eps=1e-5)
 start_step = 0
 resume = args.resume or (os.path.join(args.out, "latest.pt") if os.path.exists(os.path.join(args.out, "latest.pt")) else None)

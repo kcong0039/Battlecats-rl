@@ -436,7 +436,9 @@ public class Bridge2 {
             if (!first) ents.append(",");
             first = false;
             ents.append("[").append(e.dire).append(",").append(k).append(",").append(Math.round(e.pos))
-                .append(",").append(e.health).append(",").append(e.maxH).append("]");
+                .append(",").append(e.health).append(",").append(e.maxH)
+                .append(",").append(System.identityHashCode(e)).append(",").append(Fight.phase(e))
+                .append(",").append(Fight.kb(e) ? 1 : 0).append(",").append(Fight.cc(e)).append("]");
         }
         ents.append("]");
         // slot unit types: make sure every lineup form has a type entry (via a probe entity-less description)
@@ -513,5 +515,37 @@ public class Bridge2 {
         int k = existing != null ? existing : typeOf(probe);
         slotKeyCache.put(f, k);
         return k;
+    }
+}
+
+/** Fight details BCU keeps private: attack phase, knockback, crowd control (read by reflection, cached). */
+class Fight {
+    static java.lang.reflect.Field atkm, atkTime, preTime, waitTime, kbTime;
+    static {
+        try {
+            atkm = Entity.class.getDeclaredField("atkm"); atkm.setAccessible(true);
+            Class<?> am = atkm.getType();
+            atkTime = am.getDeclaredField("atkTime"); atkTime.setAccessible(true);
+            preTime = am.getDeclaredField("preTime"); preTime.setAccessible(true);
+            waitTime = Entity.class.getDeclaredField("waitTime"); waitTime.setAccessible(true);
+            kbTime = Entity.class.getDeclaredField("kbTime"); kbTime.setAccessible(true);
+        } catch (Exception ex) { throw new RuntimeException(ex); }
+    }
+    /** 0 = walking/idle, 1 = foreswing (attack started, hit not landed yet), 2 = backswing or waiting to attack again */
+    static int phase(Entity e) {
+        try {
+            Object m = atkm.get(e);
+            int at = atkTime.getInt(m), pt = preTime.getInt(m);
+            if (at > 0) return pt > 0 ? 1 : 2;
+            return waitTime.getInt(e) > 0 ? 2 : 0;
+        } catch (Exception ex) { return 0; }
+    }
+    static boolean kb(Entity e) {
+        try { return kbTime.getInt(e) > 0; } catch (Exception ex) { return false; }
+    }
+    /** bits: 1 = frozen (stop), 2 = slowed, 4 = weakened */
+    static int cc(Entity e) {
+        return (e.status[Data.P_STOP][0] > 0 ? 1 : 0) | (e.status[Data.P_SLOW][0] > 0 ? 2 : 0)
+            | (e.status[Data.P_WEAK][0] > 0 ? 4 : 0);
     }
 }

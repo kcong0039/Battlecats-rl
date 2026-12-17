@@ -33,6 +33,7 @@ def norm_type_features(raw, names):
     out[idx["value"]] = math.log1p(f[idx["value"]]) / 9
     return np.clip(out, 0, 3)
 
+LANE_EXTRA = 6   # enemy fight state per column (Dec 17): foreswing, backswing, knocked back, frozen, slowed, weakened
 N_STATS = 22   # 14 battle stats + 6 about upcoming base-HP triggers (bosses) + 2 about stage restrictions
 SLOT_EXTRA = 11   # price, cost, cooldown x2, affordable, ready, empty + 4 meat-shield cover features
 
@@ -87,7 +88,7 @@ def trigger_stats(s):
 class Episode:
     """State + reward bookkeeping for one battle."""
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
-                   "cannon_idle", "boss_prepared", "wallet_build", "win", "loss"]
+                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "interrupt", "cannon_value", "win", "loss"]
 
     lim = {}                                  # stage restrictions (set by VecBattle)
 
@@ -99,6 +100,7 @@ class Episode:
         self.raw_types = {}
         self.s = None
         self.parts = {k: 0.0 for k in self.REWARD_KEYS}
+        self.cannon_t, self.cannon_hit = -10 ** 9, set()   # when our cannon last fired, enemies it knocked back
 
     def absorb(self, s):
         for key, raw, name in s.get("types", []):
@@ -112,8 +114,18 @@ class Episode:
         e_pos, u_pos = s["ebase"][2], s["ubase"][2]
         span = max(u_pos - e_pos, 1.0)
         C = F + 3
-        lane = np.zeros((2 * C, BINS), np.float32)
-        for dire, key, pos, hp, maxhp in s["ents"]:
+        lane = np.zeros((2 * C + LANE_EXTRA, BINS), np.float32)
+        for e in s["ents"]:                                # enemy fight state goes after both sides' channels
+            if e[0] == 1 and len(e) >= 9:
+                b = int(np.clip((e[2] - e_pos) / span * BINS, 0, BINS - 1))
+                x = 2 * C
+                lane[x + 0, b] += e[6] == 1
+                lane[x + 1, b] += e[6] == 2
+                lane[x + 2, b] += e[7] == 1
+                lane[x + 3, b] += e[8] & 1 > 0
+                lane[x + 4, b] += e[8] & 2 > 0
+                lane[x + 5, b] += e[8] & 4 > 0
+        for dire, key, pos, hp, maxhp, *_ in s["ents"]:
             side = 0 if dire == 1 else C
             b = int(np.clip((pos - e_pos) / span * BINS, 0, BINS - 1))
             frac = hp / max(maxhp, 1)
@@ -144,6 +156,27 @@ class Episode:
                             *self.cover(key)]
         return {"lane": lane, "stats": stats, "slots": slots}
 
+    def outranged_share(self, s):
+        """Share of our attacking cats' DPS that comes from cats outranging every enemy that could hit them:
+        an enemy is within the cat's range in front of it, and no enemy's range reaches the cat."""
+        ix = self.ix
+        enemies = [(p, self.raw_types[k][0]) for d, k, p, *_ in s["ents"] if d == 1 and k in self.raw_types]
+        if not enemies:
+            return 0.0
+        safe = total = 0.0
+        for d, k, p, *_ in s["ents"]:
+            if d == 1 or k not in self.raw_types:
+                continue
+            raw = self.raw_types[k][0]
+            gaps = [p - ep for ep, _ in enemies if ep <= p]          # enemies in front of this cat (lower pos)
+            if not gaps or min(gaps) > raw[ix["range"]]:
+                continue                                             # nothing to hit: not attacking
+            dps = max(raw[ix["dps"]], 0.0)
+            total += dps
+            if all(p - ep > er[ix["range"]] for ep, er in enemies if ep <= p):
+                safe += dps
+        return safe / total if total > 0 else 0.0
+
     def cover(self, key):
         """Would this cat be protected if deployed now? It walks up until the enemy front is in its range,
         so it stands about `range` behind the front. Meat shield = our cats between it and the enemy front.
@@ -156,7 +189,7 @@ class Episode:
             return [0.0, 0.0, math.log1p(60) / 5, 0.0]
         front = max(p for p, _, _ in enemies)            # enemies walk toward our base (higher pos)
         stand = front + rng_
-        shield = [(p, hp) for d, _, p, hp, _ in s["ents"] if d != 1 and front - 50 <= p < stand]
+        shield = [(p, hp) for d, _, p, hp, *_ in s["ents"] if d != 1 and front - 50 <= p < stand]
         shield_hp = sum(hp for _, hp in shield)
         near = [(k2, hp) for p, k2, hp in enemies if p >= front - 400]
         dps = sum(self.raw_types[k2][0][ix["dps"]] for k2, _ in near if k2 in self.raw_types)
@@ -185,7 +218,12 @@ class Episode:
         r["damage_dealt"] = 0.3 * s["dmg"] / max(s["ebase"][1], 1)  # hurting enemies at all (small: don't farm)
         r["cats_lost"] = -0.5 * s["lost"] / max(s["maxMoney"], 1000)  # money thrown away on dying cats (>=200c only)
         # k4f: a tiny cost for cheap cats (meat shields, <200c) dying, so it doesn't over-shield and drain the wallet
-        r["shield_lost"] = -0.15 * s.get("lost_cheap", 0) / 1000
+        # halved Dec 17 (it averaged -1.7 a battle, nearly as much as losing real cats)
+        r["shield_lost"] = -0.075 * s.get("lost_cheap", 0) / 1000
+        # k4f (Dec 17): outranging matters most. Of this step's damage, the share dealt by cats that have an
+        # enemy in range but that no enemy can reach pays again, 3x the damage_dealt rate (0.6 -> 0.9 on Dec 17
+        # after phase 1 showed outrange flat at ~1 a battle).
+        r["outrange"] = 0.9 * s["dmg"] / max(s["ebase"][1], 1) * self.outranged_share(s) if s["dmg"] > 0 else 0.0
         capped = s["maxMoney"] > 0 and s["money"] >= 0.98 * s["maxMoney"]
         ready = sum(1 for p, c, _, _ in s["slots"] if p >= 0 and c == 0)
         r["money_capped"] = -(0.01 + 0.002 * ready) if capped else 0.0   # wasted income + idle cooldowns
@@ -201,7 +239,37 @@ class Episode:
                 r["boss_prepared"] += (3.0 if t[1] else 1.0) * (readiness(prev) - 0.5)
         # While a trigger is still pending, investing in the wallet (worker level) is a good use of time.
         # Worker levels (more income, bigger wallet) pay off in every battle; a bit more before a boss trigger.
-        r["wallet_build"] = (0.15 if before else 0.1) * (s["workLv"] - prev["workLv"])
+        # k4f (Dec 17): it almost never upgraded (P ~0.05% when affordable). Bigger reward, but for SMART upgrades:
+        #   0.5 a level (0.75 while a boss trigger is pending), up from 0.1 / 0.15,
+        #   x timing: full in the first 60 s, falling to 0.3x by 4 min (a late level has little time to pay back),
+        #   x safety: 0.3x if our base was hit this step (money should go to defense then),
+        #   x waste: 1.3x if the wallet was nearly full (that income would have been lost anyway).
+        lv = s["workLv"] - prev["workLv"]
+        if lv > 0:
+            secs = s["time"] / 30
+            timing = 1.0 if secs <= 60 else max(0.3, 1.0 - 0.7 * (secs - 60) / 180)
+            safety = 0.3 if ub > 0 else 1.0
+            waste = 1.3 if prev["maxMoney"] > 0 and prev["money"] >= 0.8 * prev["maxMoney"] else 1.0
+            r["wallet_build"] = (0.75 if before else 0.5) * lv * timing * safety * waste
+        else:
+            r["wallet_build"] = 0.0
+        # Phase 2 (k4f, Dec 17): needs the bridge's per-enemy fields [.., id, phase, kb, cc] (phase 1 = foreswing).
+        r["interrupt"] = r["cannon_value"] = 0.0
+        if s["ents"] and len(s["ents"][0]) >= 9:
+            pe = {e[5]: e for e in prev["ents"] if e[0] == 1 and len(e) >= 9}
+            big = max((e[4] for e in pe.values()), default=1)
+            if prev.get("maxCannon", 0) and prev["cannon"] >= prev["maxCannon"] and s["cannon"] < prev["cannon"]:
+                self.cannon_t, self.cannon_hit = s["time"], set()            # we just fired the cannon
+            by_cannon = s["time"] - self.cannon_t <= 60                      # within 2 s of firing
+            for e in s["ents"]:
+                if e[0] != 1 or e[7] != 1 or e[5] not in pe or pe[e[5]][7] == 1:
+                    continue                                                 # only enemies newly knocked back
+                if pe[e[5]][6] == 1:     # it was winding up an attack: interrupted (3x if our cannon did it)
+                    r["interrupt"] += (0.03 + 0.07 * e[4] / max(big, 1)) * (3.0 if by_cannon else 1.0)
+                if by_cannon and e[5] not in self.cannon_hit and len(self.cannon_hit) < 10:
+                    self.cannon_hit.add(e[5])
+                    r["cannon_value"] += 0.03                                # each enemy the shot knocks back
+            r["interrupt"] = min(r["interrupt"], 0.4)
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
             r["win"] = 30.0 + 5.0 * (1 - s["time"] / (MAX_SECONDS * 30))   # winning is the goal; faster pays a bit more

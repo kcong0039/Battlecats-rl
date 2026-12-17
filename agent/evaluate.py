@@ -8,7 +8,7 @@ import os
 import numpy as np
 import torch
 
-from bcenv import BINS, N_STATS, SLOT_EXTRA, USER_LINEUP, VecBattle
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, USER_LINEUP, VecBattle
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -45,7 +45,7 @@ elif a.lineup == "built":     # same lineup builder training uses, for this stag
     for i in range(len(env.bridges)):
         env._reset(i)
 F = len(env.names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA)
 load_grown(net, torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
 done_eps = []
 obs, mask = env.observe()

@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 import lineups as L
-from bcenv import BINS, N_STATS, SLOT_EXTRA, VecBattle, level_for, treasures_for
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, VecBattle, level_for, treasures_for
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -79,7 +79,7 @@ def mutate(lu):
 env = VecBattle(a.envs, os.environ["BCU_CP"], os.environ["BCU_HOME"], seed=11,
                 fixed=(stage, L.build_lineup(rng, catalog, traits, lv, owned, lim=lim), tre), cache_dir=cache)
 F = len(env.names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA)
 load_grown(net, torch.load(a.ckpt, weights_only=False)["net"]); net.eval()
 
 def evaluate(lu):

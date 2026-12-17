@@ -11,11 +11,13 @@
   slot logit = MLP([g, slot, what it attended to])   <- the same scorer for every slot, so it works for ANY lineup
   wait / wallet / cannon logits and the value estimate come from g.
 """
+import os
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as Fn
 
-WIDTH = 2   # network width multiplier (k4f chose a bigger network on Dec 7 2026 after the SoL plateau)
+WIDTH = int(os.environ.get("BC_WIDTH", "2"))   # BC_WIDTH=1 for the small net; network width multiplier (k4f chose a bigger network on Dec 7 2026 after the SoL plateau)
 
 
 class BattleNet(nn.Module):

@@ -13,7 +13,7 @@ import os
 import numpy as np
 import torch
 
-from bcenv import BINS, N_STATS, SLOT_EXTRA, USER_LINEUP, VecBattle
+from bcenv import BINS, N_STATS, SLOT_EXTRA, LANE_EXTRA, USER_LINEUP, VecBattle
 from model import BattleNet, load_grown
 
 ap = argparse.ArgumentParser()
@@ -28,7 +28,7 @@ os.makedirs(a.out, exist_ok=True)
 ck = torch.load(a.ckpt, weights_only=False)
 names = ck["features"]
 F = len(names)
-net = BattleNet(2 * (F + 3), BINS, N_STATS, F + SLOT_EXTRA)
+net = BattleNet(2 * (F + 3) + LANE_EXTRA, BINS, N_STATS, F + SLOT_EXTRA)
 load_grown(net, ck["net"]); net.eval()
 
 # ---- display names for units/enemies ----
@@ -91,7 +91,7 @@ while True:
         lg[0, act].backward()
         sal = (lane.grad * lane).detach().numpy()[0]              # grad x input: what pushed this choice
         ents = [[d, disp(ep.raw_types[k][1]), round((p - s["ebase"][2]) / max(s["ubase"][2] - s["ebase"][2], 1), 4),
-                 round(hp / max(mh, 1), 3)] for d, k, p, hp, mh in s["ents"]]
+                 round(hp / max(mh, 1), 3)] for d, k, p, hp, mh, *_ in s["ents"]]
         ch_sal = np.abs(sal).sum(1)
         top = np.argsort(-ch_sal)[:6]
         moments.append({

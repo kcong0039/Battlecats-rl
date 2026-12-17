@@ -105,10 +105,13 @@ what the agent is getting better at:
 | `bounty` | +0.5 × money from kills ÷ max wallet | farming: stall with a cheap meat shield, kill for money |
 | `damage_dealt` | +0.3 × damage to enemies ÷ enemy base HP | hurting enemies at all, early signal (small, so it doesn't farm) |
 | `cats_lost` | −0.5 × cost of cats that died ÷ max wallet (cats ≥200¢ only) | wasting money on cats that die for nothing; fodder is meant to die |
-| `shield_lost` | −0.15 × cost of cheap cats (<200¢) that died ÷ 1000 | a tiny cost per meat shield, so it shields but does not over-shield and drain the wallet |
+| `shield_lost` | −0.075 × cost of cheap cats (<200¢) that died ÷ 1000 (halved Dec 17) | a tiny cost per meat shield, so it shields but does not over-shield and drain the wallet |
 | `money_capped` | −0.01 per step at max money, −0.002 per ready slot | income and cooldowns going to waste |
 | `cannon_idle` | −0.005 per step the cannon is full while enemies are on the field | use your cannon |
-| `wallet_build` | +0.1 per worker level (+0.15 before a boss trigger) | income and wallet size win long battles |
+| `wallet_build` | +0.5 per worker level (+0.75 before a boss trigger), × timing (full in the first 60 s, down to 0.3× by 4 min), × 0.3 if our base was hit that step, × 1.3 if the wallet was nearly full | smart upgrades: early, when safe, and with money that would otherwise be wasted (raised Dec 17: it had stopped upgrading at all) |
+| `outrange` | +0.9 × damage ÷ enemy base HP × share of attacking DPS from cats no enemy can reach (Dec 17) | outranging: hit from outside the enemy's range |
+| `interrupt` | +(0.03 + 0.07 × enemy's HP ÷ biggest enemy's HP) when an enemy winding up an attack (foreswing) gets knocked back, 3× if our cannon fired in the last 2 s; ≤0.4 a step (Dec 17) | interrupt boss attacks, above all with the cannon |
+| `cannon_value` | +0.03 per enemy a cannon shot knocks back (up to 10) (Dec 17) | fire the cannon into crowds, not at one peon |
 | `win` | +30, plus up to +5 more for winning fast | the goal |
 | `loss` | −10 | |
 | timeout | −2 | stalling forever |
