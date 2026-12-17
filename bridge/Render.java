@@ -13,11 +13,12 @@ public class Render implements BattleBox, BattleBox.OuterBox {
     final int w, h, every;
     final File dir;
     final BBPainter bbp;
+    final SBCtrl ctrl;
     int n = 0, tick = 0;
     String caption = "";   // drawn top-left: what the agent just did
 
     Render(SBCtrl ctrl, String dir, int w, int h, int every) {
-        this.w = w; this.h = h; this.every = every;
+        this.w = w; this.h = h; this.every = every; this.ctrl = ctrl;
         this.dir = new File(dir); this.dir.mkdirs();
         common.CommonStatic.getConfig().ref = false;   // no debug hitboxes
         bbp = new BBPainter(this, ctrl, this);
@@ -43,6 +44,41 @@ public class Render implements BattleBox, BattleBox.OuterBox {
         g2.dispose();
         try { ImageIO.write(img, "png", new File(dir, String.format("f%06d.png", n++))); }
         catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    /**
+     * Draw the current battle once with a chosen camera and save it (JPEG if the name ends in .jpg).
+     * zoom 0 = zoomed all the way out (the real game's pinch-out limit), 1 = all the way in;
+     * scroll 0 = scrolled to the enemy base (left edge), 1 = scrolled to the cat base (right edge).
+     * Returns the camera as JSON so Python can map world positions to screen pixels:
+     *   screen_x = (world_x * ratio + off) * siz + pos,   ground line at y = midh.
+     */
+    String shot(String path, float zoom, float scroll) {
+        common.battle.StageBasis sb = bbp.bf.sb;
+        int maxW = (int) (sb.st.len * 0.32f + 400);
+        float minS = reg(0, maxW), maxS = reg(Float.MAX_VALUE, maxW);
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2 = img.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        if (!primed) { bbp.draw(new FG2D(g2)); primed = true; }   // first draw resets the camera for this size
+        float siz = minS + Math.max(0, Math.min(1, zoom)) * (maxS - minS) * 0.999f;
+        sb.siz = siz;
+        sb.pos = (int) (Math.max(0, Math.min(1, scroll)) * (w - maxW * siz));
+        bbp.draw(new FG2D(g2));
+        g2.dispose();
+        try { ImageIO.write(img, path.endsWith(".jpg") ? "jpg" : "png", new File(path)); }
+        catch (Exception e) { throw new RuntimeException(e); }
+        return "{\"siz\":" + sb.siz + ",\"pos\":" + sb.pos + ",\"ratio\":0.32,\"off\":200,\"w\":" + w + ",\"h\":" + h
+                + ",\"minSiz\":" + minS + ",\"maxSiz\":" + maxS + "}";
+    }
+    boolean primed = false;
+
+    /** BBPainter.getReulatedSiz: the zoom limits for this screen size */
+    float reg(float size, int maxW) {
+        if (size * 510 > h) size = 1f * h / 510;
+        if (size * 510 * 3 < h) size = 1f * h / (510 * 3);
+        if (size * maxW < w) size = 1f * w / maxW;
+        return size;
     }
 
     @Override public int getHeight() { return h; }

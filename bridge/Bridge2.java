@@ -28,6 +28,7 @@ import java.util.*;
  */
 public class Bridge2 {
     static SBCtrl ctrl;
+    static Render snapper;  // one-off frames with a chosen camera ("snap"), for training the real-game screen reader
     static Render render;   // non-null while recording frames ("record <dir> <w> <h> <every>")
     static BasisLU basis;
     static PrintStream out;
@@ -162,6 +163,12 @@ public class Bridge2 {
                     case "reset": render = null; reset(t); out.println(state(true)); break;
                     case "record": render = new Render(ctrl, t[1], Integer.parseInt(t[2]), Integer.parseInt(t[3]), Integer.parseInt(t[4]));
                         render.frame(); out.println("{\"ok\":1}"); break;
+                    case "snap": {   // snap <path> <w> <h> <zoom 0-1> <scroll 0-1>: one frame with a chosen camera
+                        int sw = Integer.parseInt(t[2]), shh = Integer.parseInt(t[3]);
+                        if (snapper == null || snapper.w != sw || snapper.h != shh || snapper.ctrl != ctrl) snapper = new Render(ctrl, "/tmp", sw, shh, 1);
+                        out.println(snapper.shot(t[1], Float.parseFloat(t[4]), Float.parseFloat(t[5])));
+                        break;
+                    }
                     case "caption": if (render != null) render.caption = line.length() > 8 ? line.substring(8) : ""; out.println("{\"ok\":1}"); break;
                     case "step": {
                         int act = Integer.parseInt(t[1]), frames = Integer.parseInt(t[2]);
