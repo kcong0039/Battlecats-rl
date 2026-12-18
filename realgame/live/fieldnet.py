@@ -95,6 +95,33 @@ def targets(meta, lab, chans):
     return t
 
 
+GROUND_Y = (0.65 - BAND[0]) / (BAND[1] - BAND[0])     # where units stand, as a fraction of the band height
+
+
+def warp(x, y, rng, smin=0.8, smax=1.1, shift=0.06):
+    """Zoom the battlefield in/out around the ground line and slide it sideways, and move the target bumps with it.
+    The real game can zoom out further than BCU lets us render (units ~10% smaller), so this teaches the reader
+    every scale in between."""
+    B = x.shape[0]
+    s = torch.as_tensor(rng.uniform(smin, smax, B), dtype=x.dtype)
+    t = torch.as_tensor(rng.uniform(-shift, shift, B), dtype=x.dtype) * 2      # in [-1, 1] grid units
+    gy = GROUND_Y * 2 - 1
+    theta = torch.zeros(B, 2, 3, dtype=x.dtype)
+    theta[:, 0, 0] = 1 / s
+    theta[:, 0, 2] = -t / s
+    theta[:, 1, 1] = 1 / s
+    theta[:, 1, 2] = gy - gy / s
+    xg = Fn.affine_grid(theta, x.shape, align_corners=False)
+    x = Fn.grid_sample(x, xg, padding_mode="border", align_corners=False)
+    # targets: same horizontal map on (B, K, 1, COLS); divide by s so each bump still sums to 1 unit
+    yy = y.unsqueeze(2)
+    th = theta.clone()
+    th[:, 1] = torch.tensor([0.0, 1.0, 0.0])
+    yg = Fn.affine_grid(th, yy.shape, align_corners=False)
+    y = Fn.grid_sample(yy, yg, padding_mode="zeros", align_corners=False).squeeze(2) / s[:, None, None]
+    return x, y
+
+
 def augment(x, rng):
     """Make BCU frames look a bit less like BCU (the real phone has other scaling, compression, colors)."""
     B = x.shape[0]
@@ -130,8 +157,8 @@ def train(pack, epochs=30, device=None, batch=32, log=print):
         tot = 0.0
         for i in range(0, len(tr_idx), batch):
             j = tr_idx[i:i + batch]
-            x = augment(X[j].float(), rng).to(device)
-            y = Y[j].to(device)
+            x, y = warp(X[j].float(), Y[j], rng)
+            x, y = augment(x, rng).to(device), y.to(device)
             p = net(x)
             # density error per column + count error per type (sum over columns)
             err = (p - y) * SCALE

@@ -166,7 +166,7 @@ public class Bridge2 {
                     case "snap": {   // snap <path> <w> <h> <zoom 0-1> <scroll 0-1>: one frame with a chosen camera
                         int sw = Integer.parseInt(t[2]), shh = Integer.parseInt(t[3]);
                         if (snapper == null || snapper.w != sw || snapper.h != shh || snapper.ctrl != ctrl) snapper = new Render(ctrl, "/tmp", sw, shh, 1);
-                        out.println(snapper.shot(t[1], Float.parseFloat(t[4]), Float.parseFloat(t[5])));
+                        out.println(snapper.shot(t[1], Float.parseFloat(t[4]), Float.parseFloat(t[5]), t.length > 6 ? Integer.parseInt(t[6]) : -1));
                         break;
                     }
                     case "caption": if (render != null) render.caption = line.length() > 8 ? line.substring(8) : ""; out.println("{\"ok\":1}"); break;

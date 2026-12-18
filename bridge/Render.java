@@ -53,8 +53,31 @@ public class Render implements BattleBox, BattleBox.OuterBox {
      * Returns the camera as JSON so Python can map world positions to screen pixels:
      *   screen_x = (world_x * ratio + off) * siz + pos,   ground line at y = midh.
      */
-    String shot(String path, float zoom, float scroll) {
+    String shot(String path, float zoom, float scroll) { return shot(path, zoom, scroll, -1); }
+
+    /** Same, drawn over background number `bgIndex` instead of the stage's own (-1 = own). The real game sometimes
+     *  shows a stage over another background than BCU does, so the screen reader trains on many backgrounds. */
+    String shot(String path, float zoom, float scroll, int bgIndex) {
         common.battle.StageBasis sb = bbp.bf.sb;
+        common.util.pack.Background own = sb.bg;
+        if (bgIndex >= 0) {
+            common.util.pack.Background b = pickBg(bgIndex);
+            if (b != null) sb.bg = b;
+        }
+        try { return shotNow(path, zoom, scroll, sb); } finally { sb.bg = own; }
+    }
+
+    static java.util.List<common.util.pack.Background> plainBgs;
+    static common.util.pack.Background pickBg(int i) {
+        if (plainBgs == null) {
+            plainBgs = new java.util.ArrayList<>();
+            for (common.util.pack.Background b : common.pack.UserProfile.getBCData().bgs.getList())
+                if (b.effect == -1) plainBgs.add(b);
+        }
+        return plainBgs.isEmpty() ? null : plainBgs.get(i % plainBgs.size());
+    }
+
+    String shotNow(String path, float zoom, float scroll, common.battle.StageBasis sb) {
         int maxW = (int) (sb.st.len * 0.32f + 400);
         float minS = reg(0, maxW), maxS = reg(Float.MAX_VALUE, maxW);
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);

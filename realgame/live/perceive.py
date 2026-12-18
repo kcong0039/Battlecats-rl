@@ -109,8 +109,9 @@ class Perceiver:
             self.cam = zoomed_out(w, h, m["len"], 1.0)
         e_sx = self.cam.to_screen(self.e_world)
         u_sx = self.cam.to_screen(self.u_world)
-        eb = self.hud.base_hp(img, e_sx, m["ebase"][1]) if 0 <= e_sx < w else None
-        ub = self.hud.base_hp(img, u_sx, m["ubase"][1]) if 0 <= u_sx < w else None
+        read_hp = self.lay.get("read_base_hp", True)     # off when the phone's base-HP font isn't learned yet
+        eb = self.hud.base_hp(img, e_sx, m["ebase"][1]) if read_hp and 0 <= e_sx < w else None
+        ub = self.hud.base_hp(img, u_sx, m["ubase"][1]) if read_hp and 0 <= u_sx < w else None
         self.ebase = self._confirm("e", eb, self.ebase)
         self.ubase = self._confirm("u", ub, self.ubase)
         if self.lay.get("read_slots", True):

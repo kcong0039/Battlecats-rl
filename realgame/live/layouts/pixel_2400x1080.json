@@ -1,5 +1,5 @@
 {
- "_note": "Measured from k4f's Pixel-style emulator, 2400x1080, EoC battle screen with both rows shown (Dec 18 2026). Slots and cannon are read by tracking (money + taps), not from BCU-learned button looks, until checked on real screenshots.",
+ "_note": "Measured from k4f's Pixel-style emulator, 2400x1080, EoC battle screen with both rows shown (Dec 18 2026). Slots and cannon are read by tracking (money + taps), not from BCU-learned button looks, until checked on real screenshots. Base HP text uses another font than BCU on this phone, so it isn't read yet.",
  "rows": 2,
  "slots": [
   [
@@ -90,5 +90,6 @@
   0.9
  ],
  "read_slots": false,
- "read_cannon": false
+ "read_cannon": false,
+ "read_base_hp": false
 }

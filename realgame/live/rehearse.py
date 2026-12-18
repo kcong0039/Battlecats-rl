@@ -93,7 +93,10 @@ def main():
                 zoom = 0.0 if rng.random() < 0.6 else float(rng.uniform(0, 0.4))
                 scroll = float(rng.uniform(0, 1))
                 path = f"frames/{n_frames:06d}.jpg"
-                b.send(f"snap {os.path.abspath(os.path.join(a.out, path))} {W} {H} {zoom:.3f} {scroll:.3f}")
+                # 70% of frames over a random background: the real game can show a stage over another background
+                # than BCU (EoC Moon 3: blue forest in the game, orange sunset in BCU), and the reader must not care
+                bg = -1 if rng.random() < 0.3 else int(rng.integers(1000))
+                b.send(f"snap {os.path.abspath(os.path.join(a.out, path))} {W} {H} {zoom:.3f} {scroll:.3f} {bg}")
                 cam = b.recv()
                 labels.write(json.dumps({
                     "frame": path, "battle": battle, "cam": {"siz": cam["siz"], "pos": cam["pos"]},
