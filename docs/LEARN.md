@@ -112,6 +112,8 @@ what the agent is getting better at:
 | `outrange` | +0.9 × damage ÷ enemy base HP × share of attacking DPS from cats no enemy can reach (Dec 17) | outranging: hit from outside the enemy's range |
 | `interrupt` | +(0.03 + 0.07 × enemy's HP ÷ biggest enemy's HP) when an enemy winding up an attack (foreswing) gets knocked back, 3× if our cannon fired in the last 2 s; ≤0.4 a step (Dec 17) | interrupt boss attacks, above all with the cannon |
 | `cannon_value` | +0.03 per enemy a cannon shot knocks back (up to 10) (Dec 17) | fire the cannon into crowds, not at one peon |
+| `backswing` | +0.3 × damage to a big enemy (≥30% of the biggest one's HP) during its backswing / wait between attacks ÷ enemy base HP (Dec 18) | punish recovery frames |
+| `cc_window` | +1.0 × damage to a big enemy while it is frozen, slowed or knocked back ÷ enemy base HP (Dec 18) | rushers and kamikazes into crowd-control windows |
 | `win` | +30, plus up to +5 more for winning fast | the goal |
 | `loss` | −10 | |
 | timeout | −2 | stalling forever |

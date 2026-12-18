@@ -88,7 +88,7 @@ def trigger_stats(s):
 class Episode:
     """State + reward bookkeeping for one battle."""
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
-                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "interrupt", "cannon_value", "win", "loss"]
+                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "interrupt", "cannon_value", "backswing", "cc_window", "win", "loss"]
 
     lim = {}                                  # stage restrictions (set by VecBattle)
 
@@ -254,7 +254,7 @@ class Episode:
         else:
             r["wallet_build"] = 0.0
         # Phase 2 (k4f, Dec 17): needs the bridge's per-enemy fields [.., id, phase, kb, cc] (phase 1 = foreswing).
-        r["interrupt"] = r["cannon_value"] = 0.0
+        r["interrupt"] = r["cannon_value"] = r["backswing"] = r["cc_window"] = 0.0
         if s["ents"] and len(s["ents"][0]) >= 9:
             pe = {e[5]: e for e in prev["ents"] if e[0] == 1 and len(e) >= 9}
             big = max((e[4] for e in pe.values()), default=1)
@@ -270,6 +270,19 @@ class Episode:
                     self.cannon_hit.add(e[5])
                     r["cannon_value"] += 0.03                                # each enemy the shot knocks back
             r["interrupt"] = min(r["interrupt"], 0.4)
+            # Phase 3 (Dec 18): damage landed on big enemies (>=30% of the biggest one's HP) while they can't
+            # answer: in their backswing / waiting to attack again ("backswing"), or frozen, slowed or knocked
+            # back ("cc_window", what rushers and kamikazes are for). Paid on top of damage_dealt.
+            eb_hp = max(s["ebase"][1], 1)
+            for e in s["ents"]:
+                o = pe.get(e[5]) if e[0] == 1 else None
+                if o is None or e[4] < 0.3 * big or o[3] <= e[3]:
+                    continue
+                hit = (o[3] - e[3]) / eb_hp
+                if o[6] == 2 and not (o[7] or o[8] & 3):
+                    r["backswing"] += 0.3 * hit
+                elif o[7] or o[8] & 3:
+                    r["cc_window"] += 1.0 * hit
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
             r["win"] = 30.0 + 5.0 * (1 - s["time"] / (MAX_SECONDS * 30))   # winning is the goal; faster pays a bit more
