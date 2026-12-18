@@ -37,6 +37,8 @@ load_grown(net, torch.load(a.ckpt, weights_only=False, map_location="cpu")["net"
 
 def name(sc):
     mc, m, st, star = sc
+    if mc == "000000":
+        return f"SoL {m + 1}-{st + 1}"
     if m == 9:
         return f"EoC ch{star + 1} stage {st + 1}" if st < 47 else f"EoC ch{star + 1} Moon"
     return f"ItF ch{m - 2} stage {st + 1}" + (" (Moon)" if st == 47 else "")

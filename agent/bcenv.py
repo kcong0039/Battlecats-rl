@@ -441,7 +441,14 @@ def level_for(stage):
         else:
             ch = m + 1                      # outbreak maps 0, 1, 2 = ch.1, 2, 3
         return 10 if ch == 1 else 20
+    if mc == "000000":
+        # k4f (Dec 18): level cats up as SoL goes on. Subchapters (1-based) 1-25 lv30, 26-32 lv35, 33-40 lv40,
+        # 41-49 lv45. The bridge caps each cat at its own max level and puts the rest into plus levels.
+        return 30 if m < 25 else 35 if m < 32 else 40 if m < 40 else 45
     return 30
+
+
+LEVELS = (10, 20, 30, 35, 40, 45)   # every level level_for can return (a lineup catalog is built for each)
 
 
 def stage_pool(bridge):
@@ -522,7 +529,7 @@ class VecBattle:
         # A separate big-memory bridge builds the cat catalogs (cached to disk after the first run).
         b0 = Bridge(cp, home, heap="6g")
         b0.send(f"reset 1 000003 9 0 0 max {','.join(u + ':10' for u in USER_LINEUP)}"); b0.recv()
-        self.catalogs = {lv: load_catalog(b0, lv, cache_dir) for lv in (10, 20, 30)}
+        self.catalogs = {lv: load_catalog(b0, lv, cache_dir) for lv in LEVELS}
         self.unitmeta = load_unitmeta(b0, cache_dir)
         self.cur = Curriculum(stage_pool(b0), self.rng)
         b0.close()
