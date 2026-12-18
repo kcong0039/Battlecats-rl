@@ -16,6 +16,9 @@ BCU_20x9 = {
     "wallet": [0.0, 425 / 540, 130 / 1200, 1.0],
     "cannon": [1070 / 1200, 430 / 540, 1.0, 1.0],
     "money": [880 / 1200, 0.0, 1.0, 58 / 540],
+    "wallet_tap": None, "cannon_tap": None,  # where to tap, as (x, y) fractions; None = center of the box
+    "read_slots": True,                    # False: lit/dim from money + tracked cooldowns instead of button looks
+    "read_cannon": True,                   # False: cannon charge from time since it last fired
 }
 
 
@@ -25,6 +28,13 @@ def load(path=None):
     d = dict(BCU_20x9)
     d.update(json.load(open(path)))
     return d
+
+
+def tap_point(lay, name, w, h):
+    p = lay.get(name + "_tap")
+    if p:
+        return int(p[0] * w), int(p[1] * h)
+    return center(lay[name], w, h)
 
 
 def px(box, w, h):

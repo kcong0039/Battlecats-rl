@@ -38,6 +38,10 @@ def main():
         x0, y0, x1, y1 = layout.px(b, w, h)
         cv2.rectangle(out, (x0, y0), (x1, y1), (0, 0, 255), 2)
         cv2.putText(out, name, (x0 + 3, y0 + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+    for t in ("wallet", "cannon"):
+        x, y = layout.tap_point(lay, t, w, h)
+        cv2.circle(out, (x, y), 14, (0, 255, 0), 4)
+        cv2.putText(out, t + " tap", (x - 40, y - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
     name = a.shot.rsplit(".", 1)[0] + "_boxes.png"
     cv2.imwrite(name, out)
     print(f"wrote {name}")

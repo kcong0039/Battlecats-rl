@@ -37,9 +37,9 @@ def tap_for(action, lay, w, h):
             return pts
         return [layout.center(lay["slots"][k], w, h)]
     if action == 11:
-        return [layout.center(lay["wallet"], w, h)]
+        return [layout.tap_point(lay, "wallet", w, h)]
     if action == 12:
-        return [layout.center(lay["cannon"], w, h)]
+        return [layout.tap_point(lay, "cannon", w, h)]
     return []
 
 
@@ -112,11 +112,14 @@ def main():
                 if 1 <= act <= 10:
                     k = act - 1
                     price = meta["slots"][k][0]
-                    went_dark = lit_before and lit_before[k] and not per.last["lit"][k]
-                    if went_dark or (per.last["money_read"] and money0 - s["money"] >= 0.6 * price):
+                    went_dark = lay.get("read_slots", True) and lit_before and lit_before[k] and not per.last["lit"][k]
+                    # without button reading: a tap on a slot we believed ready and affordable goes through
+                    tracked_ok = not lay.get("read_slots", True) and lit_before and lit_before[k]
+                    if went_dark or tracked_ok or (per.last["money_read"] and money0 - s["money"] >= 0.6 * price):
                         per.deployed(k, f0)
                         stats["deploys"] += 1
-                elif act == 12 and ready_before and not per.last["cannon_ready"]:
+                elif act == 12 and (not lay.get("read_cannon", True) or
+                                    (ready_before and not per.last["cannon_ready"])):
                     per.fired(f0)
                 prev = None
             if not a.sim and (s["result"] != 0 or per.unread > 15):

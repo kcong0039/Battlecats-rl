@@ -103,7 +103,11 @@ class Perceiver:
         ub = self.hud.base_hp(img, u_sx, m["ubase"][1]) if 0 <= u_sx < w else None
         self.ebase = self._confirm("e", eb, self.ebase)
         self.ubase = self._confirm("u", ub, self.ubase)
-        lit = self.hud.slots_lit(img)
+        if self.lay.get("read_slots", True):
+            lit = self.hud.slots_lit(img)
+        else:                                   # from money and the cooldowns we tracked
+            lit = [p >= 0 and bool(nm) and self.money >= p and frame >= self.cool_until[k]
+                   for k, (p, _, nm) in enumerate(m["slots"])]
         slots = []
         for k, (price, maxc, name) in enumerate(m["slots"]):
             if price < 0 or not name:
@@ -117,7 +121,7 @@ class Perceiver:
             slots.append([price, cool, maxc, self.key.get(name, -1)])
         max_c = m["maxCannon"]
         cannon = min(max_c, (frame - self.cannon_from) * self.rate)
-        ready = self.hud.cannon_ready(img)
+        ready = self.hud.cannon_ready(img) if self.lay.get("read_cannon", True) else cannon >= max_c
         if ready:
             cannon = max_c
         elif cannon >= max_c:
