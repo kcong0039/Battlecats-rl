@@ -240,12 +240,19 @@ Two rewards teach it to stall and build up first:
 
 Train with `--focus itfmoons` to spend 60% of battles on ItF Moon Ch.1-3, or `--focus cotcmoons`, a ladder: battles go to the first CotC stages (in story order) the agent does not yet win reliably, plus 15% on the CotC Moons themselves.
 
-## 7. Playing the real game (later)
+## 7. Playing the real game
 
-`realgame/` has the Android emulator + ADB pieces (screenshots, taps, screen
-reading). To run the trained agent on your real save, the vision code has to
-rebuild the same lane map from a screenshot: which units are where, and what
-they are. That's the next big piece after the agent is good in the simulator.
+The agent never sees pixels: it sees the lane map, money, cooldowns and base HP that the bridge hands it. To play
+the real game we rebuild exactly that from screenshots of an Android emulator, then reuse `bcenv.Episode` to turn
+it into the observation, so the network gets the same kind of input it trained on.
+
+The trick that makes this manageable: BCU draws battles with the game's own sprites and UI, and it knows the truth
+for every frame. So before playing a stage for real we **rehearse** it in BCU with your lineup and record
+(screenshot, truth) pairs, then train small readers for just that stage: a CNN that outputs how many units of each
+type stand in each screen column (`realgame/live/fieldnet.py`), digit templates for money and base HP, and
+thumbnails of lit/dim buttons. Camera math (`camera.py`, the game's own formula) turns screen columns back into
+lane positions. Things the screen doesn't show well, like cooldowns and cannon charge, are tracked from what we
+did. Full walkthrough and setup: [realgame/README.md](../realgame/README.md).
 
 ## Things to try once it's working
 
