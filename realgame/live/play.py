@@ -88,10 +88,15 @@ def main():
         os.makedirs(a.frames, exist_ok=True)
 
     print("waiting for the battle screen (money counter visible)...", flush=True)
+    tries = 0
     while True:
         img = dev.screenshot()
-        if per.hud.money(img, set(per.by_max)):
+        if per.hud.money(img):
             break
+        tries += 1
+        if tries % 4 == 0:      # say what it sees, so a misread is easy to spot
+            print(f"  money box reads {per.hud.money_text(img)!r} (want something like '1234/5000c')", flush=True)
+            cv2.imwrite("waiting_shot.png", img)
         time.sleep(0.5)
     dev.start_clock()
     print("battle on. Ctrl+C to stop.", flush=True)

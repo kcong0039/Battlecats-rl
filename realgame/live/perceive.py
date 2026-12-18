@@ -31,6 +31,7 @@ class Perceiver:
         self.cam = None
         self.cams = []
         self.pending = {}
+        self.wallet_scale = None
         self.money, self.max_money = 0, self.worker.get(1, [0, 0])[0]
         self.ebase, self.ubase = meta["ebase"][1], meta["ubase"][1]
         self.cool_until = [0] * 10                 # game frame when each slot's cooldown ends
@@ -39,6 +40,15 @@ class Perceiver:
         self.sent_types = False
         self.unread = 0                            # ticks in a row the money could not be read (battle over?)
         self.last = {}
+
+    def level_for(self, max_money):
+        """Worker level from the wallet size. Your real treasures can make the wallet bigger or smaller than in the
+        rehearsal, so the rehearsal's table is scaled by the first wallet size we see (worker level 1 at the start)."""
+        if max_money in self.by_max:
+            return self.by_max[max_money]
+        if self.wallet_scale is None:
+            self.wallet_scale = max_money / max(self.worker.get(1, [max_money])[0], 1)
+        return min(self.worker, key=lambda lv: abs(self.worker[lv][0] * self.wallet_scale - max_money))
 
     def deployed(self, k, frame):
         """We saw slot k's deploy go through at this game frame."""
@@ -80,13 +90,13 @@ class Perceiver:
     def state(self, img, frame):
         h, w = img.shape[:2]
         m = self.meta
-        money = self.hud.money(img, set(self.by_max))
+        money = self.hud.money(img, None)
         if money:
             self.money, self.max_money = money
             self.unread = 0
         else:
             self.unread += 1
-        lv = self.by_max.get(self.max_money, 1)
+        lv = self.level_for(self.max_money)
         density, e_sx, u_sx = self.field.read(img)
         cam = solve(m["len"], self.e_world, self.u_world, e_sx, u_sx, w, h)
         if cam is not None:

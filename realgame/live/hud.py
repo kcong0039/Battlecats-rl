@@ -55,8 +55,12 @@ class Hud:
         self.slot_knn = [KNN(z[f"slot{i}_X"], z[f"slot{i}_y"]) for i in range(10)]
         self.cannon_knn = KNN(z["cannon_X"], z["cannon_y"])
 
-    def money(self, img, valid_max):
-        return digits.parse_pair(self.dig["money"].read(layout.crop(img, self.lay["money"])), valid_max)
+    def money_text(self, img):
+        return self.dig["money"].read(layout.crop(img, self.lay["money"]))
+
+    def money(self, img, valid_max=None):
+        p = digits.parse_pair(self.money_text(img), valid_max)
+        return p if p and p[1] >= 500 else None
 
     def base_hp(self, img, sx, max_hp):
         if sx is None or "base" not in self.dig:
