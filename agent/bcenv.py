@@ -398,10 +398,16 @@ def ladder_pick(group, cur, rng):
     # a "wall": tried 300+ times and still under 30%. Walls don't hold the ladder up (they'd fill the window and
     # the agent would never see later stages); they get 1 battle in 5 so the agent keeps working on them.
     wall = [n[i] >= 300 and p[i] < 0.3 for i in range(len(stages))]
-    walls = [i for i in range(len(stages)) if wall[i]]
+    # Horizon (Dec 18): stepping over walls let the window run to the end of SoL (subchapter 48), where every
+    # stage is hopeless, so most battles taught nothing. Only stages up to `ahead` past the last cleared one count.
+    last_ok = max([i for i in range(len(stages)) if ok[i]], default=-1)
+    horizon = last_ok + lad.get("ahead", 12)
+    walls = [i for i in range(len(stages)) if wall[i] and i <= horizon]
     if walls and rng.random() < 0.2:
         return stages[walls[rng.integers(len(walls))]]
-    todo = [i for i in range(len(stages)) if not ok[i] and not wall[i]][:lad["window"]]   # next unbeaten stages
+    todo = [i for i in range(len(stages)) if not ok[i] and not wall[i] and i <= horizon][:lad["window"]]
+    if not todo:                                   # everything in reach is a wall: work on those
+        todo = walls[:lad["window"]]
     front = todo[0] if todo else len(stages)
     done = [i for i in range(front) if ok[i] and rng.random() < 0.1][:2]                 # a little review
     pick = (todo + done) or list(range(len(stages)))
