@@ -13,7 +13,7 @@ import numpy as np
 
 from . import AGENT  # noqa: F401
 from bcenv import BINS
-from .camera import Camera, solve, zoomed_out
+from .camera import Camera, solve, zoom_limits, zoomed_out
 from .fieldnet import COLS, FieldReader
 from .hud import Hud
 
@@ -99,7 +99,9 @@ class Perceiver:
         lv = self.level_for(self.max_money)
         density, e_sx, u_sx = self.field.read(img)
         cam = solve(m["len"], self.e_world, self.u_world, e_sx, u_sx, w, h)
-        if cam is not None:
+        lo, _ = zoom_limits(w, h, m["len"])
+        if cam is not None and not (0.6 * lo <= cam.siz <= 2.5 * lo):
+            cam = None                                         # a base was misplaced: ignore this reading
             # you leave the camera alone during play, so one noisy reading shouldn't move it: use the median of
             # the last 30 readings
             self.cams.append((cam.siz, cam.pos))
