@@ -18,5 +18,5 @@ print(f"step {ck['step']}  saved {datetime.datetime.now().isoformat(timespec='mi
 PY
 git add -A
 git -c user.name="checkpoint" -c user.email="checkpoint@localhost" commit -qm "checkpoint: $(cat INFO.txt)"
-git push -q -f "$URL" checkpoints
+for i in 1 2 3 4 5; do git push -q -f "$URL" checkpoints && break; [ $i = 5 ] && exit 1; echo "push attempt $i failed, retrying"; sleep $((i*15)); done
 echo "pushed: $(cat INFO.txt)"
