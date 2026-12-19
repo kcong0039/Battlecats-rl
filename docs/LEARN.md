@@ -114,6 +114,9 @@ what the agent is getting better at:
 | `cannon_value` | +0.03 per enemy a cannon shot knocks back (up to 10) (Dec 17) | fire the cannon into crowds, not at one peon |
 | `backswing` | +0.3 × damage to a big enemy (≥30% of the biggest one's HP) during its backswing / wait between attacks ÷ enemy base HP (Dec 18) | punish recovery frames |
 | `cc_window` | +1.0 × damage to a big enemy while it is frozen, slowed or knocked back ÷ enemy base HP (Dec 18) | rushers and kamikazes into crowd-control windows |
+| `cc_chain` | +0.04 to 0.12 when a big enemy is crowd-controlled again within 1 s of the last CC wearing off (max 0.3 a step; Dec 19) | chaining freeze / slow / knockback so it never attacks |
+| `shield_timing` | +0.01 for a cheap cat (<200¢) sent as a strong enemy nears our front (max 0.6 a battle); −0.01 if no enemy is near (Dec 19) | meat shields at the right moment |
+| `boss_ready` | +1.0 × (share of the 3 priciest cats off cooldown − 0.5) when a boss trigger fires (Dec 19) | heavy hitters ready when the boss arrives |
 | `win` | +30, plus up to +5 more for winning fast | the goal |
 | `loss` | −10 | |
 | timeout | −2 | stalling forever |
