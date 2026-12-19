@@ -88,7 +88,8 @@ def trigger_stats(s):
 class Episode:
     """State + reward bookkeeping for one battle."""
     REWARD_KEYS = ["enemy_base", "own_base", "bounty", "damage_dealt", "cats_lost", "shield_lost", "money_capped",
-                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "interrupt", "cannon_value", "backswing", "cc_window", "win", "loss"]
+                   "cannon_idle", "boss_prepared", "wallet_build", "outrange", "interrupt", "cannon_value", "backswing", "cc_window",
+                   "cc_chain", "shield_timing", "boss_ready", "win", "loss"]
 
     lim = {}                                  # stage restrictions (set by VecBattle)
 
@@ -101,6 +102,7 @@ class Episode:
         self.s = None
         self.parts = {k: 0.0 for k in self.REWARD_KEYS}
         self.cannon_t, self.cannon_hit = -10 ** 9, set()   # when our cannon last fired, enemies it knocked back
+        self.cc_last = {}                                   # enemy id -> last frame it was frozen / slowed / knocked back
 
     def absorb(self, s):
         for key, raw, name in s.get("types", []):
@@ -283,6 +285,46 @@ class Episode:
                     r["backswing"] += 0.3 * hit
                 elif o[7] or o[8] & 3:
                     r["cc_window"] += 1.0 * hit
+        # Phase 4 (Dec 19):
+        # cc_chain: a big enemy put under crowd control again within 1 s of the last one wearing off
+        # (freeze -> slow -> knockback ... keeps it from ever attacking). Up to 0.12 per chain, 0.3 a step.
+        # shield_timing: a cheap cat (< 200c, a meat shield) sent out just as a strong enemy is about to reach
+        # our front line pays a little (0.01, at most 0.6 a battle); one sent out with no enemy near costs 0.01.
+        # boss_ready: when a boss trigger fires, our 3 most expensive cats being off cooldown pays
+        # (they are what answers the boss), on top of boss_prepared's overall readiness.
+        r["cc_chain"] = r["shield_timing"] = r["boss_ready"] = 0.0
+        if s["ents"] and len(s["ents"][0]) >= 9:
+            for e in s["ents"]:
+                if e[0] != 1:
+                    continue
+                under = e[7] == 1 or e[8] & 3 > 0
+                o = pe.get(e[5])
+                if under and o is not None and not (o[7] == 1 or o[8] & 3) and e[4] >= 0.3 * big \
+                        and s["time"] - self.cc_last.get(e[5], -10 ** 9) <= 30:
+                    r["cc_chain"] += 0.04 + 0.08 * e[4] / max(big, 1)
+                if under:
+                    self.cc_last[e[5]] = s["time"]
+            r["cc_chain"] = min(r["cc_chain"], 0.3)
+        ix = self.ix
+        for k, (o, n) in enumerate(zip(prev["slots"], s["slots"])):
+            if not (0 <= o[0] < 200 and o[1] == 0 and n[1] > 0):
+                continue                                                     # a cheap cat deployed this step
+            cats = [e[2] for e in s["ents"] if e[0] != 1]
+            front = min(cats) if cats else s["ubase"][2]
+            span = max(s["ubase"][2] - s["ebase"][2], 1.0)
+            near = [e for e in s["ents"] if e[0] == 1 and e[1] in self.raw_types]
+            threat = any(front - e[2] <= self.raw_types[e[1]][0][ix["range"]] + 250 and e[4] >= 0.3 * big
+                         for e in near) if s["ents"] and len(s["ents"][0]) >= 9 else False
+            closest = min((front - e[2] for e in near), default=span)
+            if threat and self.parts["shield_timing"] + r["shield_timing"] < 0.6:   # capped at 0.6 a battle
+                r["shield_timing"] += 0.01                                   # (0.03 uncapped paid ~3.8: spam)
+            elif not threat and closest > span / 3:
+                r["shield_timing"] -= 0.01
+        for thr, t in before.items():
+            if thr not in after and s["result"] == 0 and t[1]:
+                top = sorted((p, c) for p, c, _, _ in prev["slots"] if p >= 0)[-3:]
+                if top:
+                    r["boss_ready"] += 1.0 * (sum(c == 0 for _, c in top) / len(top) - 0.5)
         r["win"] = r["loss"] = 0.0
         if s["result"] > 0:
             r["win"] = 30.0 + 5.0 * (1 - s["time"] / (MAX_SECONDS * 30))   # winning is the goal; faster pays a bit more
