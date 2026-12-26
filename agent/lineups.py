@@ -235,6 +235,8 @@ def build_lineup(rng, catalog, stage_traits, level, owned=None, lim=None):
 # alien-killer striker (270c), a ranged slower, three 650-1350c high-DPS attackers, two alien-specialist ubers,
 # and one long-range nuke. The old builder picked mostly cheap cats (dps x hp / sqrt(price)), so teams were
 # short on real damage, and counters were often weak cats with a matching trait.
+# Check at 267.2M (2 teams x 2 battles per stage): ItF hard stages + Moons 28/44 wins vs 19/44 classic (ch1 Moon
+# 4/4 vs 0/4, ch3 st38 4/4 vs 0/4), SoL 19-27 walls 2/48 vs 4/48 but more base damage. Training mixes both.
 ROLES_FULL = [("shield_spam", 1), ("shield_tank", 1), ("striker", 1), ("cc", 1), ("mid", 3), ("big", 2), ("ranged", 1)]
 ROLES_LINE = [("shield_spam", 1), ("striker", 1), ("mid", 2), ("big", 1)]     # one-row stages: 5 cats
 
@@ -318,7 +320,7 @@ BUILDERS = {"classic": build_lineup, "roles": build_lineup_roles}
 def build_any(rng, catalog, stage_traits, level, owned=None, lim=None):
     """The builder training uses. BC_BUILDER=classic, roles or mix (70% roles,
     30% classic, so the agent keeps seeing varied teams)."""
-    which = os.environ.get("BC_BUILDER", "classic")   # TODO: default to the mix once roles is validated
+    which = os.environ.get("BC_BUILDER", "mix")
     if which == "mix":
         which = "roles" if rng.random() < 0.7 else "classic"
     return BUILDERS[which](rng, catalog, stage_traits, level, owned, lim)
