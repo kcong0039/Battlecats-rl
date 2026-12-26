@@ -556,9 +556,9 @@ class Curriculum:
 class VecBattle:
     """N parallel BCU battles; steps them all at once. Restarts any bridge that crashes."""
     def __init__(self, n, cp, home, seed=0, fixed=None, cache_dir="runs/cache", focus=None, focus_frac=0.6):
-        from lineups import build_lineup, load_catalog, load_unitmeta, owned_units, tier_for
+        from lineups import build_any, load_catalog, load_unitmeta, owned_units, tier_for
         self._owned, self._tier = owned_units, tier_for
-        self._build_lineup = build_lineup
+        self._build_lineup = build_any
         self.cp, self.home = cp, home
         self.rng = np.random.default_rng(seed)
         self.bridges = [Bridge(cp, home) for _ in range(n)]

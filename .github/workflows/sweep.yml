@@ -6,6 +6,8 @@ on:
     inputs:
       group: {description: "stage group in bcenv.FOCUS", default: "eocitf"}
       n: {description: "battles per stage", default: "4"}
+      stages: {description: "optional: space-separated stages (mc,map,stage,star) instead of the group", default: ""}
+      builder: {description: "lineup builder for built teams: classic, roles, or mix", default: "mix"}
 permissions:
   contents: read
 jobs:
@@ -29,9 +31,12 @@ jobs:
       - name: Sweep
         run: |
           source env.sh && cd agent
-          python sweep.py runs/main/latest.pt --group "${{ inputs.group }}" --n "${{ inputs.n }}" \
+          export BC_BUILDER="${{ inputs.builder }}"
+          STAGES="${{ inputs.stages }}"
+          python sweep.py runs/main/latest.pt --group "${{ inputs.group }}" --n "${{ inputs.n }}" ${STAGES:+--stages $STAGES} \
             --shard "${{ matrix.shard }}/6" --out "sweep_${{ matrix.shard }}.json"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with: {name: "sweep-${{ matrix.shard }}", path: "agent/sweep_${{ matrix.shard }}.json"}
   merge:
     needs: sweep

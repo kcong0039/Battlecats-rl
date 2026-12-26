@@ -229,6 +229,101 @@ def build_lineup(rng, catalog, stage_traits, level, owned=None, lim=None):
     return [f"{c[0]}:{c[1]}:{level}" for c in team]
 
 
+# ---------------------------------------------------------------- role-based builder (Dec 26)
+# k4f chose this after the Dec 20 plateau: build teams the way k4f's ItF comp is built, by role and cost tier,
+# instead of one score per slot. That comp, for reference: 2 basic shields (75c spam + 150c tank), a cheap
+# alien-killer striker (270c), a ranged slower, three 650-1350c high-DPS attackers, two alien-specialist ubers,
+# and one long-range nuke. The old builder picked mostly cheap cats (dps x hp / sqrt(price)), so teams were
+# short on real damage, and counters were often weak cats with a matching trait.
+ROLES_FULL = [("shield_spam", 1), ("shield_tank", 1), ("striker", 1), ("cc", 1), ("mid", 3), ("big", 2), ("ranged", 1)]
+ROLES_LINE = [("shield_spam", 1), ("striker", 1), ("mid", 2), ("big", 1)]     # one-row stages: 5 cats
+
+
+def _proc(cat, catalog):
+    return sum(catalog.f(cat, k) for k in ("proc_stop", "proc_slow", "proc_weak", "proc_kb", "proc_curse"))
+
+
+def _vs_stage(cat, catalog, stage_traits):
+    """How much this cat's trait-specific abilities help against this stage's enemies (0 = none apply).
+    Weighted by how common each trait is on the stage."""
+    hit = sum(stage_traits[i] for i, n in enumerate(TRAITS) if n != "traitless" and catalog.f(cat, "trait_" + n) >= 1)
+    if hit <= 0:
+        return 0.0
+    kinds = sum(catalog.f(cat, k) for k in ("abi_strong_vs", "abi_resist", "abi_massive", "abi_insane_resist",
+                                             "abi_insane_damage")) + 0.7 * _proc(cat, catalog)
+    return min(hit, 1.0) * kinds
+
+
+def role_scores(catalog, role, stage_traits):
+    f = catalog.f
+    out = []
+    for c in catalog.cats:
+        price, cd = c[4], c[5]
+        hp, dps, rng_ = f(c, "hp"), max(f(c, "dps"), 0.0), f(c, "range")
+        vs = _vs_stage(c, catalog, stage_traits)
+        tm = 1.0 + 0.5 * vs                         # trait abilities that apply here
+        r = rarity(c)
+        if role == "shield_spam":                   # spam: cheapest HP, fastest cooldown
+            if price > 200 or cd > 300:
+                continue
+            s = hp / (price + 20) / (1 + cd / 300)
+        elif role == "shield_tank":                 # sturdier wall, still cheap
+            if price > 400 or cd > 450:
+                continue
+            s = hp * (1 + 0.1 * min(f(c, "knockbacks"), 5)) / (price + 100) ** 0.7
+        elif role == "striker":                     # cheap, quick-to-redeploy damage, best if it hits the stage's traits
+            if price > 600 or cd > 600:
+                continue
+            s = (dps * hp) ** 0.5 / (price + 100) * tm * (1.3 if vs > 0 else 1.0) * cd_factor(cd)
+        elif role == "cc":                          # freezes / slows / weakens / knocks back what's on this stage
+            if vs <= 0 or _proc(c, catalog) <= 0 or price > 2000:
+                continue
+            s = (1 + min(rng_, 500) / 300) * math.log1p(hp) * math.log1p(dps) * tm / (price + 300) ** 0.3 * cd_factor(cd)
+        elif role == "mid":                         # the damage core: 500-2000c real attackers
+            if not 450 <= price <= 2000:
+                continue
+            s = dps ** 0.7 * hp ** 0.3 * tm * (1.15 if f(c, "area") else 1.0) / (price + 300) ** 0.4 * cd_factor(cd)
+        elif role == "big":                         # expensive hitters (ubers allowed), specialists preferred
+            if price < 1200 or price > 4800:
+                continue
+            s = dps ** 0.6 * hp ** 0.4 * tm * (1.2 if vs > 0 else 1.0) / (price + 1000) ** 0.3 * cd_factor(cd) ** 0.5
+        elif role == "ranged":                      # outranges most enemies
+            if rng_ < 400:
+                continue
+            s = dps ** 0.6 * hp ** 0.2 * min(rng_, 800) / 400 * tm / (price + 500) ** 0.3 * cd_factor(cd) ** 0.5
+        else:
+            raise ValueError(role)
+        out.append((s * r, c))
+    return sorted(out, key=lambda x: -x[0])
+
+
+def build_lineup_roles(rng, catalog, stage_traits, level, owned=None, lim=None):
+    if owned is not None:
+        catalog = catalog.restrict(owned)
+    catalog = catalog.allowed(lim)
+    size = 5 if lim and lim.get("line") else 10
+    taken, team = set(), []
+    for role, k in (ROLES_LINE if size == 5 else ROLES_FULL):
+        team += pick(rng, role_scores(catalog, role, stage_traits), taken, k, top=4)
+    if len(team) < size:                            # a role had no candidate (restrictions, small box): fill
+        team += pick(rng, catalog.generalists(), taken, size - len(team), top=25)
+    team = team[:size]
+    team.sort(key=lambda c: c[4])
+    return [f"{c[0]}:{c[1]}:{level}" for c in team]
+
+
+BUILDERS = {"classic": build_lineup, "roles": build_lineup_roles}
+
+
+def build_any(rng, catalog, stage_traits, level, owned=None, lim=None):
+    """The builder training uses. BC_BUILDER=classic, roles or mix (70% roles,
+    30% classic, so the agent keeps seeing varied teams)."""
+    which = os.environ.get("BC_BUILDER", "classic")   # TODO: default to the mix once roles is validated
+    if which == "mix":
+        which = "roles" if rng.random() < 0.7 else "classic"
+    return BUILDERS[which](rng, catalog, stage_traits, level, owned, lim)
+
+
 def load_catalog(bridge, level, cache_dir):
     path = os.path.join(cache_dir, f"catalog_lv{level}.json")
     if os.path.exists(path):
