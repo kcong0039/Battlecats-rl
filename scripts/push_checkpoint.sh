@@ -10,7 +10,14 @@ URL="${CKPT_PUSH_URL:-$(git -C "$ROOT" remote get-url origin)}"   # CKPT_PUSH_UR
 cd "$TMP"
 git init -q -b checkpoints
 cp "$RUN/latest.pt" latest.pt
-[ -f "$RUN/log.jsonl" ] && cp "$RUN/log.jsonl" log.jsonl
+# GitHub refuses files over 100 MB (log.jsonl hit that on Dec 24 and every push failed): keep the newest
+# 30000 updates in full and every 10th one before that. Training resumes from this thinned copy.
+[ -f "$RUN/log.jsonl" ] && python3 - "$RUN/log.jsonl" <<'PY' > log.jsonl
+import sys
+lines = open(sys.argv[1]).readlines()
+old, new = lines[:-30000], lines[-30000:]
+sys.stdout.writelines(old[::10] + new)
+PY
 python3 - <<'PY' > INFO.txt
 import torch, datetime
 ck = torch.load("latest.pt", weights_only=False, map_location="cpu")
