@@ -299,6 +299,23 @@ def role_scores(catalog, role, stage_traits):
     return sorted(out, key=lambda x: -x[0])
 
 
+def pick_scored(rng, ranked, taken, k, near=0.75, top=4):
+    """Like pick(), but a clear best stays a near-certain pick: only cats within `near` of the best score are
+    candidates, weighted by score squared. (Jan 2: with pick()'s flat top-4 sampling the alien specialists on
+    ItF Moon 3, e.g. 376 and 360, were left out of most teams even when they scored far above the rest.)"""
+    chosen = []
+    for _ in range(k):
+        cand = [(s, c) for s, c in ranked if c[0] not in taken]
+        if not cand:
+            break
+        best = cand[0][0]
+        cand = [(s, c) for s, c in cand[:top] if s >= near * best]
+        w = np.array([s * s for s, _ in cand]); w /= w.sum()
+        c = cand[rng.choice(len(cand), p=w)][1]
+        chosen.append(c); taken.add(c[0])
+    return chosen
+
+
 def build_lineup_roles(rng, catalog, stage_traits, level, owned=None, lim=None):
     if owned is not None:
         catalog = catalog.restrict(owned)
@@ -306,7 +323,7 @@ def build_lineup_roles(rng, catalog, stage_traits, level, owned=None, lim=None):
     size = 5 if lim and lim.get("line") else 10
     taken, team = set(), []
     for role, k in (ROLES_LINE if size == 5 else ROLES_FULL):
-        team += pick(rng, role_scores(catalog, role, stage_traits), taken, k, top=4)
+        team += pick_scored(rng, role_scores(catalog, role, stage_traits), taken, k)
     if len(team) < size:                            # a role had no candidate (restrictions, small box): fill
         team += pick(rng, catalog.generalists(), taken, size - len(team), top=25)
     team = team[:size]

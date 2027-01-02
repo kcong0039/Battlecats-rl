@@ -418,7 +418,7 @@ COTC_CRYSTAL_STAGES = [i for a in (0, 9, 18, 27, 36) for i in range(a, a + 5)]  
 # stages (the Moons) so the agent keeps seeing them.
 FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)], "window": 6},
                  # SoL: the "goals" are the ItF Moons, so 15% of SoL-focus battles keep ItF from being forgotten
-                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8, "goal_frac": 0.25,
+                 "solmid": {"goals": [("000003", m, 47, 0) for m in (3, 4, 5)], "window": 8, "goal_frac": 0.3,
                             # k4f (Dec 15): it must keep beating all of EoC and ItF -> 15% review battles there
                             "review": "eocitf", "review_frac": 0.15}}
 
@@ -426,7 +426,11 @@ FOCUS_LADDERS = {"cotcmoons": {"goals": [("000003", m, 47, 0) for m in (6, 7, 8)
 def ladder_pick(group, cur, rng):
     lad = FOCUS_LADDERS[group]
     if rng.random() < lad.get("goal_frac", 0.15):
-        return lad["goals"][rng.integers(len(lad["goals"]))]
+        # Jan 2 (k4f: more Moon practice): goals it hasn't mastered get most of these battles. Uniform picks gave
+        # ch1 Moon (p 1.0) a third of them while ch3 Moon sat at 0.11. Weight 1.1 - p: ch1 ~0.1, ch3 ~1.0.
+        g = lad["goals"]
+        w = np.array([1.1 - cur.p[cur.index[f]] if f in cur.index else 1.0 for f in g])
+        return g[rng.choice(len(g), p=w / w.sum())]
     if "review" in lad and rng.random() < lad["review_frac"] / (1 - lad.get("goal_frac", 0.15)):
         # review: mostly the stages in the review group it doesn't win reliably yet, some of the rest
         rev = FOCUS[lad["review"]]
