@@ -37,7 +37,7 @@ built per stage from every cat in the game (`agent/lineups.py`). EoC Ch.1 uses l
 | `agent/evaluate.py` | Play a checkpoint on one stage and report results |
 | `agent/export_viz.py` | Export a checkpoint for the network visualizer |
 | `viz/` | Interactive page showing every layer and weight |
-| `realgame/` | Android emulator + ADB pieces for playing the real game later |
+| `realgame/` | Play the real game: rehearse a stage in BCU, learn to read the screen, play over ADB (see realgame/README.md) |
 
 ## Fair play
 

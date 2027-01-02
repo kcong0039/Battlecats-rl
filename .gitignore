@@ -5,3 +5,6 @@ env.sh
 __pycache__/
 shots/
 .venv/
+packs/
+play_log.jsonl
+shot*.png
